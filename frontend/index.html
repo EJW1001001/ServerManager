@@ -1,0 +1,549 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="Panel de gestión del servidor — Docker, servicios, usuarios y monitoreo." />
+  <title>Server Manager — Panel de Control</title>
+  <link rel="stylesheet" href="static/app.css" />
+</head>
+<body>
+  <div class="app-layout">
+
+    <!-- ═══════ Sidebar Navigation ═══════ -->
+    <aside class="sidebar collapsed hidden" id="app-sidebar">
+      <div class="sidebar-brand">
+        <div class="brand-icon">🖥️</div>
+        <span class="brand-name">Server Manager</span>
+      </div>
+      
+      <nav class="sidebar-nav">
+        <button class="nav-item active" data-target="tab-resumen" id="nav-btn-resumen">
+          <span class="nav-icon">📊</span>
+          <span class="nav-label">Resumen & Hardware</span>
+        </button>
+        <button class="nav-item" data-target="tab-orthanc" id="nav-btn-orthanc">
+          <span class="nav-icon">🩺</span>
+          <span class="nav-label">Servicio Orthanc</span>
+        </button>
+        <button class="nav-item" data-target="tab-recetas" id="nav-btn-recetas">
+          <span class="nav-icon">🍽️</span>
+          <span class="nav-label">Servicio Recetas</span>
+        </button>
+        <button class="nav-item" data-target="tab-videototem" id="nav-btn-videototem">
+          <span class="nav-icon">📺</span>
+          <span class="nav-label">Servicio VideoTotem</span>
+        </button>
+        <button class="nav-item" data-target="tab-usuarios" id="nav-btn-usuarios">
+          <span class="nav-icon">👥</span>
+          <span class="nav-label">Usuarios del Panel</span>
+        </button>
+        <button class="nav-item" data-target="tab-logs" id="nav-btn-logs">
+          <span class="nav-icon">📋</span>
+          <span class="nav-label">Logs de Actividad</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="user-info">
+          <div class="avatar" id="user-avatar">A</div>
+          <div class="user-details">
+            <span class="user-email" id="user-username">usuario</span>
+            <span class="user-role" id="user-role-label">Administrador</span>
+          </div>
+        </div>
+        <button id="logout-button" class="btn btn-secondary btn-sm btn-full" style="margin-top: 10px;">Cerrar sesión</button>
+      </div>
+    </aside>
+
+    <!-- ═══════ Main Content Shell ═══════ -->
+    <div class="content-shell">
+      
+      <!-- ═══════ Top Header Bar ═══════ -->
+      <header class="top-header hidden-auth">
+        <div class="header-left">
+          <button class="toggle-sidebar-btn" id="toggle-sidebar" title="Colapsar menú">☰</button>
+          <div class="header-title-section">
+            <h1 id="page-title">Panel de Control</h1>
+            <p id="page-subtitle">Supervisión y gestión del servidor</p>
+          </div>
+        </div>
+  <div class="header-right">
+    <span class="last-update" id="last-update"></span>
+    <button id="refresh-button" class="btn btn-secondary btn-sm" title="Actualizar datos">🔄 Actualizar</button>
+    <button id="logout-button-header" class="btn btn-ghost btn-sm" title="Cerrar sesión">🚪 Salir</button>
+  </div>
+      </header>
+
+      <!-- ═══════ Main View Container ═══════ -->
+      <main class="main-content">
+        
+        <!-- ═══════ Login View ═══════ -->
+        <section id="login-panel" class="card login-card">
+          <div class="login-header">
+            <div class="login-icon">🔐</div>
+            <h2>Acceso Administrador</h2>
+            <p>Ingresa tus credenciales para administrar el servidor</p>
+          </div>
+          <div class="field">
+            <label for="username">Usuario del sistema</label>
+            <input id="username" type="text" placeholder="Ej. soporte" autocomplete="username" />
+          </div>
+          <div class="field">
+            <label for="password">Contraseña</label>
+            <input id="password" type="password" placeholder="••••••••" autocomplete="current-password" />
+          </div>
+          <button id="login-button" class="btn btn-primary btn-full">Ingresar al sistema</button>
+          <div id="login-message" class="login-message"></div>
+        </section>
+
+        <!-- ═══════ Tab: Resumen & Hardware ═══════ -->
+        <div id="tab-resumen" class="tab-pane active hidden-auth">
+          <div class="dashboard-grid">
+            
+            <!-- Card: Estado del Servidor -->
+            <article class="card" id="card-server-info">
+              <div class="card-title"><span class="icon">📡</span> Estado del servidor</div>
+              <div class="info-grid">
+                <div class="info-item">
+                  <div class="info-label">Estado</div>
+                  <div class="info-value" id="srv-status">—</div>
+                </div>
+                <div class="info-item">
+                  <div class="info-label">Hostname</div>
+                  <div class="info-value mono" id="srv-hostname">—</div>
+                </div>
+              </div>
+              <div style="margin-top:14px;">
+                <div class="info-label">Uptime</div>
+                <div class="info-value mono" id="srv-uptime" style="font-size:0.8rem;">—</div>
+              </div>
+            </article>
+
+            <!-- Card: Métricas de Hardware -->
+            <article class="card">
+              <div class="card-title"><span class="icon">📈</span> Rendimiento del Hardware</div>
+              <div class="metrics-summary-grid" style="grid-template-columns: 1fr; gap: 12px; margin-top: 8px;">
+                <div class="metric-card" style="padding: 0;">
+                  <div class="metric-header" style="margin-bottom: 4px;"><span class="metric-icon">💻</span><span class="metric-title" style="font-size: 0.82rem;">CPU</span></div>
+                  <div class="metric-value-container" style="margin-bottom: 4px;">
+                    <div class="metric-large-val" id="monitor-cpu-val" style="font-size: 1.4rem;">0%</div>
+                  </div>
+                  <div class="progress-bar"><div class="progress-fill" id="monitor-cpu-fill" style="width: 0%"></div></div>
+                </div>
+                <div class="metric-card" style="padding: 0;">
+                  <div class="metric-header" style="margin-bottom: 4px;"><span class="metric-icon">🧠</span><span class="metric-title" style="font-size: 0.82rem;">Memoria RAM</span></div>
+                  <div class="metric-value-container" style="margin-bottom: 4px;">
+                    <div class="metric-large-val" id="monitor-ram-val" style="font-size: 1.4rem;">0 / 0 GB</div>
+                    <div class="metric-sub-val" id="monitor-ram-pct" style="font-size: 0.72rem;">0% en uso</div>
+                  </div>
+                  <div class="progress-bar"><div class="progress-fill" id="monitor-ram-fill" style="width: 0%"></div></div>
+                </div>
+                <div class="metric-card" style="padding: 0;">
+                  <div class="metric-header" style="margin-bottom: 4px;"><span class="metric-icon">💾</span><span class="metric-title" style="font-size: 0.82rem;">Disco Principal (Raíz)</span></div>
+                  <div class="metric-value-container" style="margin-bottom: 4px;">
+                    <div class="metric-large-val" id="monitor-disk-val" style="font-size: 1.4rem;">0%</div>
+                  </div>
+                  <div class="progress-bar"><div class="progress-fill" id="monitor-disk-fill" style="width: 0%"></div></div>
+                </div>
+              </div>
+            </article>
+
+            <!-- Card: Almacenamiento y Salud de Discos -->
+            <article class="card" id="card-storage">
+              <div class="card-title"><span class="icon">💾</span> Almacenamiento — Discos Principales</div>
+              <div id="storage-bars"></div>
+              <div id="device-list-section"></div>
+            </article>
+
+            <!-- Card: Salud detallada del disco -->
+            <article class="card hidden" id="card-disk-health">
+              <div class="card-title">
+                <span class="icon">🩺</span>
+                <span id="health-card-title">Salud del Disco</span>
+                <button id="health-card-close" class="btn btn-ghost btn-sm" style="margin-left:auto;">✕</button>
+              </div>
+              <div id="health-card-body"></div>
+            </article>
+
+            <!-- Card: Ping Diagnostics -->
+            <article class="card">
+              <div class="card-title">⚡ Herramienta de Diagnóstico (Ping)</div>
+              <div class="ping-form">
+                <input type="text" id="ping-host" placeholder="Ej. google.com o 8.8.8.8" />
+                <button id="ping-submit" class="btn btn-primary">Ping</button>
+              </div>
+              <div class="ping-terminal-container" style="margin-top: 12px;">
+                <div class="terminal-header">
+                  <span class="term-dot red"></span>
+                  <span class="term-dot yellow"></span>
+                  <span class="term-dot green"></span>
+                  <span class="terminal-title">ping_output.log</span>
+                </div>
+                <pre id="ping-output" class="terminal-box-style">Ingresa un host y presiona Ping para ver la respuesta.</pre>
+              </div>
+            </article>
+
+            <!-- Card: Acciones del Sistema -->
+            <article class="card">
+              <div class="card-title"><span class="icon">🔌</span> Acciones del Sistema</div>
+              <div class="reboot-section">
+                <button id="reboot-button" class="btn btn-danger btn-full">⚡ Reiniciar Servidor</button>
+                <p class="note">Ejecuta un reinicio seguro en el host remoto. El servidor tardará aproximadamente 1-2 minutos en volver.</p>
+              </div>
+            </article>
+
+          </div>
+        </div>
+
+        <!-- ═══════ Tab: Servicio Orthanc ═══════ -->
+        <div id="tab-orthanc" class="tab-pane hidden hidden-auth">
+          <div class="dashboard-grid">
+            
+            <!-- Card: Control y Estado -->
+            <article class="card">
+              <div class="card-title"><span class="icon">🩺</span> Servicio Orthanc</div>
+              <div class="service-item" style="margin-top: 10px;">
+                <div class="service-info">
+                  <div class="service-icon orthanc">🩺</div>
+                  <div>
+                    <div class="service-name" style="font-size: 1.1rem;">Servidor DICOM</div>
+                    <div class="service-detail">Visualizador y almacenamiento médico</div>
+                  </div>
+                </div>
+                <div id="orthanc-badge-tab"></div>
+              </div>
+              <div class="service-actions" style="margin-top: 20px;">
+                <button class="btn btn-success" id="btn-orthanc-start" onclick="runContainerAction('orthanc', 'start')">▶ Iniciar</button>
+                <button class="btn btn-warning" id="btn-orthanc-restart" onclick="runContainerAction('orthanc', 'restart')">🔄 Reiniciar</button>
+                <button class="btn btn-danger" id="btn-orthanc-stop" onclick="runContainerAction('orthanc', 'stop')">⏹ Detener</button>
+                <button class="btn btn-secondary" onclick="openLogsModal('orthanc', 'Orthanc')">📋 Logs</button>
+              </div>
+            </article>
+
+            <!-- Card: Información técnica Docker -->
+            <article class="card" id="inspect-orthanc">
+              <div class="card-title"><span class="icon">🐳</span> Detalles de Red y Docker</div>
+              <div class="inspect-container-info">
+                <p class="text-muted" style="text-align:center;padding:20px;">Cargando detalles de Docker...</p>
+              </div>
+            </article>
+
+            <!-- Card: Gestor de Credenciales -->
+            <article class="card">
+              <div class="table-header-tools">
+                <h3>🔑 Credenciales de Acceso</h3>
+                <button class="btn btn-primary btn-sm" onclick="openCredModal('orthanc')">+ Nueva Credencial</button>
+              </div>
+              <div class="table-responsive" style="margin-top: 12px;">
+                <table class="table-premium table-compact">
+                  <thead>
+                    <tr>
+                      <th>Descripción</th><th>Usuario</th><th>Contraseña</th><th>Notas</th><th class="text-right">Acciones</th>
+                    </tr>
+                  </thead>
+                  <tbody id="creds-list-orthanc">
+                    <tr><td colspan="5" class="text-center text-muted">Cargando credenciales...</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </article>
+
+          </div>
+        </div>
+
+        <!-- ═══════ Tab: Servicio Recetas ═══════ -->
+        <div id="tab-recetas" class="tab-pane hidden hidden-auth">
+          <div class="dashboard-grid">
+            
+            <!-- Card: Control y Estado -->
+            <article class="card">
+              <div class="card-title"><span class="icon">🍽️</span> Servicio Recetas</div>
+              <div class="service-item" style="margin-top: 10px;">
+                <div class="service-info">
+                  <div class="service-icon" style="background:#e8d5b7;">🍽️</div>
+                  <div>
+                    <div class="service-name" style="font-size: 1.1rem;">Recetas App</div>
+                    <div class="service-detail">Gestión y visualización de recetas</div>
+                  </div>
+                </div>
+                <div id="recetas-badge-tab"></div>
+              </div>
+              <div class="service-actions" style="margin-top: 20px;">
+                <button class="btn btn-success" id="btn-recetas-start" onclick="runContainerAction('recetas_app', 'start')">▶ Iniciar</button>
+                <button class="btn btn-warning" id="btn-recetas-restart" onclick="runContainerAction('recetas_app', 'restart')">🔄 Reiniciar</button>
+                <button class="btn btn-danger" id="btn-recetas-stop" onclick="runContainerAction('recetas_app', 'stop')">⏹ Detener</button>
+                <button class="btn btn-secondary" onclick="openLogsModal('recetas_app', 'Recetas')">📋 Logs</button>
+              </div>
+            </article>
+
+            <!-- Card: Información técnica Docker -->
+            <article class="card" id="inspect-recetas">
+              <div class="card-title"><span class="icon">🐳</span> Detalles de Red y Docker</div>
+              <div class="inspect-container-info">
+                <p class="text-muted" style="text-align:center;padding:20px;">Cargando detalles de Docker...</p>
+              </div>
+            </article>
+
+            <!-- Card: Gestor de Credenciales -->
+            <article class="card">
+              <div class="table-header-tools">
+                <h3>🔑 Credenciales de Acceso</h3>
+                <button class="btn btn-primary btn-sm" onclick="openCredModal('recetas')">+ Nueva Credencial</button>
+              </div>
+              <div class="table-responsive" style="margin-top: 12px;">
+                <table class="table-premium table-compact">
+                  <thead>
+                    <tr>
+                      <th>Descripción</th><th>Usuario</th><th>Contraseña</th><th>Notas</th><th class="text-right">Acciones</th>
+                    </tr>
+                  </thead>
+                  <tbody id="creds-list-recetas">
+                    <tr><td colspan="5" class="text-center text-muted">Cargando credenciales...</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </article>
+
+          </div>
+        </div>
+
+        <!-- ═══════ Tab: Servicio VideoTotem ═══════ -->
+        <div id="tab-videototem" class="tab-pane hidden hidden-auth">
+          <div class="dashboard-grid">
+            
+            <!-- Card: Control y Estado del Stack -->
+            <article class="card">
+              <div class="card-title"><span class="icon">📺</span> Servicio VideoTotem</div>
+              <div class="service-item" style="margin-top: 10px;">
+                <div class="service-info">
+                  <div class="service-icon videototem">📺</div>
+                  <div>
+                    <div class="service-name" style="font-size: 1.1rem;">VideoTotem Stack</div>
+                    <div class="service-detail" id="videototem-detail-tab">Carrusel de reproducción multimedia (Docker Compose)</div>
+                  </div>
+                </div>
+                <div id="videototem-badge-tab"></div>
+              </div>
+              <div class="service-actions" style="margin-top: 20px;">
+                <button class="btn btn-success" id="btn-videototem-start" onclick="handleServiceActionDirect('videototem', 'start')">▶ Iniciar Todo</button>
+                <button class="btn btn-warning" id="btn-videototem-restart" onclick="handleServiceActionDirect('videototem', 'restart')">🔄 Reiniciar</button>
+                <button class="btn btn-danger" id="btn-videototem-stop" onclick="handleServiceActionDirect('videototem', 'stop')">⏹ Detener Todo</button>
+              </div>
+            </article>
+
+            <!-- Card: Contenedores del Stack Compose -->
+            <article class="card">
+              <div class="card-title"><span class="icon">🐳</span> Estado del Stack (Contenedores)</div>
+              <div class="table-responsive" style="margin-top: 10px;">
+                <table class="table-premium table-compact">
+                  <thead><tr><th>Contenedor / Servicio</th><th>Estado de Docker</th><th>Acciones</th></tr></thead>
+                  <tbody id="videototem-compose-containers">
+                    <tr><td colspan="3" class="text-center text-muted">Cargando contenedores...</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </article>
+
+            <!-- Card: Información general y accesos -->
+            <article class="card" id="inspect-videototem">
+              <div class="card-title"><span class="icon">🌐</span> Mapeos de Puertos y Almacenamiento</div>
+              <div class="inspect-container-info">
+                <table class="health-table" style="font-size:0.82rem;">
+                  <tr><td>Puerto Frontend Web (Nginx)</td><td><strong>7070 (Host)</strong> ➜ 80 (Contenedor)</td></tr>
+                  <tr><td>Puerto API Supabase (Kong)</td><td><strong>8000 (Host)</strong> ➜ 8000 (Contenedor)</td></tr>
+                  <tr><td>Puerto Studio Panel (Dashboard)</td><td><strong>3001 (Host)</strong> ➜ 3000 (Contenedor)</td></tr>
+                  <tr><td>Puerto PostgreSQL DB</td><td><strong>5432 (Host)</strong> ➜ 5432 (Contenedor)</td></tr>
+                  <tr><td>Volumen Base de Datos (db_data)</td><td>Almacenamiento persistente PostgreSQL</td></tr>
+                  <tr><td>Volumen de Videos (storage_data)</td><td>Almacenamiento local para Supabase Storage</td></tr>
+                  <tr><td>Ruta local de Nginx</td><td>/home/admin/Desktop/MultiTotemVideo</td></tr>
+                </table>
+              </div>
+            </article>
+
+            <!-- Card: Gestor de Credenciales -->
+            <article class="card">
+              <div class="table-header-tools">
+                <h3>🔑 Credenciales y Tokens Internos</h3>
+                <button class="btn btn-primary btn-sm" onclick="openCredModal('videototem')">+ Nueva Credencial</button>
+              </div>
+              <div class="table-responsive" style="margin-top: 12px;">
+                <table class="table-premium table-compact">
+                  <thead>
+                    <tr>
+                      <th>Descripción</th><th>Usuario</th><th>Contraseña</th><th>Notas</th><th class="text-right">Acciones</th>
+                    </tr>
+                  </thead>
+                  <tbody id="creds-list-videototem">
+                    <tr><td colspan="5" class="text-center text-muted">Cargando credenciales...</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </article>
+
+          </div>
+        </div>
+
+        <!-- ═══════ Tab: Gestión de Usuarios del Panel ═══════ -->
+        <div id="tab-usuarios" class="tab-pane hidden hidden-auth">
+          <div class="card">
+            <div class="table-header-tools">
+              <div>
+                <h3>👥 Gestión de Usuarios</h3>
+                <p class="note">Administra las cuentas de acceso al panel de control.</p>
+              </div>
+              <button class="btn btn-primary btn-sm" id="btn-new-user">+ Nuevo Usuario</button>
+            </div>
+
+            <div class="table-responsive" style="margin-top:16px;">
+              <table class="table-premium">
+                <thead>
+                  <tr>
+                    <th>ID</th><th>Usuario</th><th>Rol</th><th>Activo</th>
+                    <th>Creado</th><th>Último login</th><th class="text-right">Acciones</th>
+                  </tr>
+                </thead>
+                <tbody id="users-list">
+                  <tr><td colspan="7" class="text-center text-muted">Cargando usuarios...</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- ═══════ Tab: Logs de Actividad ═══════ -->
+        <div id="tab-logs" class="tab-pane hidden hidden-auth">
+          <div class="card">
+            <div class="table-header-tools">
+              <div>
+                <h3>📋 Logs de Actividad</h3>
+                <p class="note">Registro de todas las acciones realizadas en el panel.</p>
+              </div>
+              <div style="display:flex; gap:8px; align-items:center;">
+                <input type="text" id="log-search" class="table-search" placeholder="Filtrar por usuario, acción..." />
+                <button class="btn btn-secondary btn-sm" id="btn-refresh-logs">🔄 Actualizar</button>
+              </div>
+            </div>
+
+            <div class="table-responsive" style="margin-top:16px;">
+              <table class="table-premium">
+                <thead>
+                  <tr>
+                    <th>Fecha / Hora</th><th>Usuario</th><th>Acción</th><th>Detalles</th><th>IP</th>
+                  </tr>
+                </thead>
+                <tbody id="logs-list">
+                  <tr><td colspan="5" class="text-center text-muted">Cargando logs...</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+      </main>
+    </div>
+  </div>
+
+  <!-- ═══════ Logs Modal (Docker) ═══════ -->
+  <div class="modal-overlay hidden" id="logs-modal">
+    <div class="modal-box logs-modal-box">
+      <div class="logs-modal-header">
+        <h3 id="logs-modal-title">📋 Logs del Contenedor</h3>
+        <div class="logs-modal-actions" style="display: flex; gap: 8px; align-items: center;">
+          <select id="logs-tail" class="table-search" style="padding: 4px 8px; font-size: 0.78rem; width: auto; background: var(--bg-card); color: var(--text-main); border: 1px solid var(--border); border-radius: 4px; height: 32px; cursor: pointer;">
+            <option value="50">50 líneas</option>
+            <option value="100">100 líneas</option>
+            <option value="200" selected>200 líneas</option>
+            <option value="500">500 líneas</option>
+            <option value="1000">1000 líneas</option>
+          </select>
+          <button class="btn btn-secondary btn-sm" id="logs-refresh">Actualizar</button>
+          <button class="btn btn-secondary btn-sm" id="logs-modal-close">Cerrar</button>
+        </div>
+      </div>
+      <div class="logs-terminal-wrapper">
+        <pre id="logs-content" class="logs-terminal">Cargando logs...</pre>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══════ User Form Modal ═══════ -->
+  <div class="modal-overlay hidden" id="user-modal">
+    <div class="modal-box" style="max-width:480px;">
+      <h3 id="user-modal-title">➕ Registrar Usuario del Sistema</h3>
+
+      <div class="field" style="margin-top:16px;">
+        <label for="u-sysuser">Usuario del sistema (Linux)</label>
+        <select id="u-sysuser" class="table-search" style="width:100%; padding:8px 12px;">
+          <option value="">Cargando usuarios del sistema...</option>
+        </select>
+      </div>
+
+      <div class="system-user-info card" id="sysuser-info" style="display:none; padding:12px; margin-top:4px; font-size:0.8rem;">
+        <div id="sysuser-info-content"></div>
+      </div>
+
+      <div class="field" style="margin-top:12px;">
+        <label for="u-role">Rol en el panel</label>
+        <select id="u-role" class="table-search" style="width:100%; padding:8px 12px;">
+          <option value="admin">🔧 Admin — Gestión completa</option>
+          <option value="superadmin">👑 Super Admin</option>
+          <option value="viewer">👁 Solo lectura</option>
+        </select>
+      </div>
+
+      <p class="note" style="margin-top:12px;">
+        🔐 El usuario iniciará sesión usando su <strong>contraseña de Linux</strong> (ej. soporte). No se guarda ninguna contraseña en el panel.
+      </p>
+
+      <div id="user-modal-msg" style="color:var(--danger); font-size:0.82rem; margin-top:8px;"></div>
+      <div class="modal-actions" style="margin-top:20px;">
+        <button class="btn btn-secondary" id="user-modal-cancel">Cancelar</button>
+        <button class="btn btn-primary" id="user-modal-save">Guardar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══════ Service Credential Form Modal ═══════ -->
+  <div class="modal-overlay hidden" id="service-cred-modal">
+    <div class="modal-box" style="max-width:480px;">
+      <h3 id="service-cred-modal-title">➕ Agregar Credencial</h3>
+      
+      <input type="hidden" id="c-id" />
+      <input type="hidden" id="c-service" />
+
+      <div class="field" style="margin-top:16px;">
+        <label for="c-label">Descripción / Etiqueta</label>
+        <input type="text" id="c-label" class="table-search" placeholder="Ej. Acceso Administrador, API Key" style="width:100%; padding:8px 12px; background:var(--bg-card); color:var(--text-main); border:1px solid var(--border); border-radius:4px;" />
+      </div>
+
+      <div class="field" style="margin-top:12px;">
+        <label for="c-username">Usuario / Clave</label>
+        <input type="text" id="c-username" class="table-search" placeholder="Ej. admin, root" style="width:100%; padding:8px 12px; background:var(--bg-card); color:var(--text-main); border:1px solid var(--border); border-radius:4px;" />
+      </div>
+
+      <div class="field" style="margin-top:12px;">
+        <label for="c-password">Contraseña</label>
+        <input type="text" id="c-password" class="table-search" placeholder="Contraseña o Token" style="width:100%; padding:8px 12px; background:var(--bg-card); color:var(--text-main); border:1px solid var(--border); border-radius:4px;" />
+      </div>
+
+      <div class="field" style="margin-top:12px;">
+        <label for="c-notes">Notas / Enlaces</label>
+        <textarea id="c-notes" class="table-search" placeholder="Detalles de acceso, URLs o notas adicionales..." style="width:100%; padding:8px 12px; height:80px; resize:vertical; background:var(--bg-card); color:var(--text-main); border:1px solid var(--border); border-radius:4px;"></textarea>
+      </div>
+
+      <div id="service-cred-modal-msg" style="color:var(--danger); font-size:0.82rem; margin-top:8px;"></div>
+      <div class="modal-actions" style="margin-top:20px;">
+        <button class="btn btn-secondary" id="service-cred-modal-cancel">Cancelar</button>
+        <button class="btn btn-primary" id="service-cred-modal-save">Guardar</button>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- Toast container -->
+  <div class="toast-container" id="toast-container"></div>
+
+  <script src="static/app.js"></script>
+</body>
+</html>
