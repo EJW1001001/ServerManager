@@ -1,6 +1,7 @@
 import json
 import os
 import re
+import sqlite3
 from ipaddress import ip_address, ip_network
 from typing import Optional
 import time
@@ -154,6 +155,34 @@ def health():
     return {'status': 'ok'}
 
 
+@app.get('/api/services/config')
+def get_services_config():
+    return {
+        'orthanc': {
+            'name': 'Orthanc DICOM',
+            'url': 'http://192.0.2.10:8042',
+            'container': 'orthanc',
+        },
+        'recetas': {
+            'name': 'Recetas App',
+            'url': 'http://192.0.2.10:4001',
+            'container': 'recetas_app',
+        },
+        'ekg': {
+            'name': 'Electrocardiogramas',
+            'url': 'http://192.0.2.10:4000',
+            'container': 'ekg_manager',
+        },
+        'videototem': {
+            'name': 'VideoTotem',
+            'url': 'http://192.0.2.10:7070',
+            'studio_url': 'http://192.0.2.10:3001',
+            'api_url': 'http://192.0.2.10:8000',
+            'compose_path': '/home/admin/Desktop/MultiTotemVideo',
+        },
+    }
+
+
 # ─── Dashboard ───
 
 @app.get('/api/dashboard')
@@ -167,6 +196,11 @@ def dashboard_status(user: dict = Depends(get_current_user)):
     recetas = run_remote_command('docker ps --filter name=^/recetas_app$ --format "{{.Status}}" 2>/dev/null')
     recetas_status = recetas['stdout'].strip() if recetas['stdout'] else ''
     recetas['stdout'] = 'active' if recetas_status.startswith('Up') else 'inactive'
+
+    # EKG: check via Docker
+    ekg = run_remote_command('docker ps --filter name=^/ekg_manager$ --format "{{.Status}}" 2>/dev/null')
+    ekg_status = ekg['stdout'].strip() if ekg['stdout'] else ''
+    ekg['stdout'] = 'active' if ekg_status.startswith('Up') else 'inactive'
 
     # VideoTotem: check all containers, not just running ones
     video_all = run_remote_command(
@@ -211,6 +245,11 @@ def dashboard_status(user: dict = Depends(get_current_user)):
             'exit_code': orthanc['exit_code'],
             'error': orthanc['stderr'],
         },
+        'ekg': {
+            'status': ekg['stdout'].strip() if ekg['stdout'] else 'unknown',
+            'exit_code': ekg['exit_code'],
+            'error': ekg['stderr'],
+        },
         'videoTotem': {
             'running_services': running_services,
             'all_services': all_services,
@@ -228,6 +267,15 @@ def build_service_command(service: str, action: str) -> str:
 
     if service == 'recetas':
         container_name = 'recetas_app'
+        if action == 'restart':
+            return f'docker restart {container_name}'
+        elif action == 'start':
+            return f'docker start {container_name}'
+        elif action == 'stop':
+            return f'docker stop {container_name}'
+
+    if service == 'ekg':
+        container_name = 'ekg_manager'
         if action == 'restart':
             return f'docker restart {container_name}'
         elif action == 'start':
@@ -393,7 +441,11 @@ def get_docker_containers(user: dict = Depends(get_current_user)):
     for line in res['stdout'].splitlines():
         if line.strip():
             try:
-                containers.append(json.loads(line))
+                container = json.loads(line)
+                if 'Ports' in container and container['Ports']:
+                    ports_list = [p for p in container['Ports'].split(', ') if '30000-30100' not in p]
+                    container['Ports'] = ', '.join(ports_list)
+                containers.append(container)
             except Exception:
                 pass
     return containers
@@ -587,6 +639,25 @@ def run_ping(ping_data: PingRequest, user: dict = Depends(get_current_user)):
 
 # ─── System Monitoring API ───
 
+@app.get('/api/monitoring/stats')
+def get_system_stats(user: dict = Depends(get_current_user)):
+    # Memory
+    res_mem = run_remote_command("free -m | grep Mem | awk '{print $3/$2 * 100.0}'")
+    mem_usage = 0.0
+    if res_mem['stdout']:
+        try: mem_usage = float(res_mem['stdout'])
+        except: pass
+    
+    # CPU
+    # top -bn1 format varies slightly, typical user+sys sum:
+    res_cpu = run_remote_command("top -bn1 | grep 'Cpu(s)' | awk '{print 100 - $8}'")
+    cpu_usage = 0.0
+    if res_cpu['stdout']:
+        try: cpu_usage = float(res_cpu['stdout'])
+        except: pass
+        
+    return {'cpu_percent': round(cpu_usage, 1), 'ram_percent': round(mem_usage, 1)}
+
 @app.get('/api/monitoring/processes')
 def get_processes(user: dict = Depends(get_current_user)):
     res = run_remote_command("ps -eo pid,user,%cpu,%mem,comm --sort=-%cpu | head -n 30")
@@ -626,6 +697,60 @@ def kill_process(pid: str, request: Request, user: dict = Depends(get_current_us
         'stderr': res['stderr']
     }
 
+
+# ══════════════════════════════════════════════════════
+#  Git Management API
+# ══════════════════════════════════════════════════════
+
+@app.get('/api/git/repos')
+def list_git_repos(user: dict = Depends(get_current_user)):
+    res = run_remote_command("find /home/admin/Desktop -maxdepth 2 -name '.git' -type d")
+    repos = []
+    for line in res['stdout'].splitlines():
+        if line.strip():
+            path = line.replace('/.git', '')
+            name = path.split('/')[-1]
+            repos.append({
+                'name': name,
+                'path': path
+            })
+    return repos
+
+@app.post('/api/git/{repo_name}/pull')
+def git_pull(repo_name: str, request: Request, user: dict = Depends(get_current_user)):
+    import re
+    if not re.match(r'^[a-zA-Z0-9_.-]+$', repo_name):
+        raise HTTPException(status_code=400, detail="Invalid repo name")
+        
+    path = f"/home/admin/Desktop/{repo_name}"
+    cmd = f"cd {path} && git pull"
+    res = run_remote_command(cmd)
+    
+    log_activity(user.get('username', '?'), 'GIT_PULL', f'repo={repo_name}', request.client.host if request.client else None)
+    
+    return {
+        'exit_code': res['exit_code'],
+        'stdout': res['stdout'],
+        'stderr': res['stderr']
+    }
+
+@app.post('/api/git/{repo_name}/push')
+def git_push(repo_name: str, request: Request, user: dict = Depends(get_current_user)):
+    import re
+    if not re.match(r'^[a-zA-Z0-9_.-]+$', repo_name):
+        raise HTTPException(status_code=400, detail="Invalid repo name")
+        
+    path = f"/home/admin/Desktop/{repo_name}"
+    cmd = f"cd {path} && git add . && git commit -m 'Actualización vía ServerManager'; git push"
+    res = run_remote_command(cmd)
+    
+    log_activity(user.get('username', '?'), 'GIT_PUSH', f'repo={repo_name}', request.client.host if request.client else None)
+    
+    return {
+        'exit_code': res['exit_code'],
+        'stdout': res['stdout'],
+        'stderr': res['stderr']
+    }
 
 # ══════════════════════════════════════════════════════
 #  User Management API
@@ -828,6 +953,14 @@ def inspect_container(container_name: str, user: dict = Depends(get_current_user
         # Ports
         ports = []
         for port_proto, bindings in network_settings.get('Ports', {}).items():
+            # Filter out passive FTP range from the visualizer
+            try:
+                port_num = int(port_proto.split('/')[0])
+                if 30000 <= port_num <= 30100:
+                    continue
+            except Exception:
+                pass
+                
             host_ports = []
             if bindings:
                 for b in bindings:
@@ -859,9 +992,36 @@ def inspect_container(container_name: str, user: dict = Depends(get_current_user
         raise HTTPException(status_code=500, detail=f"Error al parsear inspect: {e}")
 
 
+class VerifyAuthRequest(BaseModel):
+    service: str
+    username: str
+    password: str
+
+@app.post('/api/auth/verify')
+def verify_service_auth(data: VerifyAuthRequest):
+    if data.service not in ('recetas', 'ekg', 'orthanc', 'videototem'):
+        raise HTTPException(status_code=400, detail="Servicio no válido")
+
+    try:
+        conn = get_db_connection()
+        cursor = conn.cursor()
+        cursor.execute(
+            "SELECT username FROM service_credentials WHERE service = ? AND username = ? AND password = ?",
+            (data.service, data.username.strip(), data.password)
+        )
+        row = cursor.fetchone()
+        conn.close()
+        if row:
+            return {"valid": True, "username": row['username']}
+    except Exception as e:
+        print(f"[Auth Verify] Error: {e}")
+
+    return {"valid": False}
+
+
 @app.get('/api/service-credentials/{service}')
 def get_service_credentials(service: str, user: dict = Depends(get_current_user)):
-    if service not in ('orthanc', 'recetas', 'videototem'):
+    if service not in ('orthanc', 'recetas', 'ekg', 'videototem'):
         raise HTTPException(status_code=400, detail="Servicio no válido")
         
     conn = get_db_connection()
@@ -878,7 +1038,7 @@ def get_service_credentials(service: str, user: dict = Depends(get_current_user)
 
 @app.post('/api/service-credentials')
 def create_service_credential(data: ServiceCredentialCreate, request: Request, user: dict = Depends(get_current_user)):
-    if data.service not in ('orthanc', 'recetas', 'videototem'):
+    if data.service not in ('orthanc', 'recetas', 'ekg', 'videototem'):
         raise HTTPException(status_code=400, detail="Servicio no válido")
         
     conn = get_db_connection()
@@ -965,6 +1125,124 @@ def delete_service_credential(cred_id: int, request: Request, user: dict = Depen
         request.client.host if request.client else None
     )
     return {'ok': True}
+
+
+# ─── Service User Management (Recetas and EKG Manager) ───
+
+class ServiceUserRequest(BaseModel):
+    service: str  # 'recetas' or 'ekg'
+    username: str
+    password: str
+
+class UpdateServiceUserPasswordRequest(BaseModel):
+    password: str
+
+def get_service_db_connection(service: str):
+    if service == 'recetas':
+        db_path = "/app/data/recetas.db"
+    elif service == 'ekg':
+        db_path = "/app/data/ekg.db"
+    else:
+        raise HTTPException(status_code=400, detail="Servicio no válido")
+    
+    if not os.path.exists(db_path):
+        raise HTTPException(status_code=404, detail=f"Base de datos del servicio {service} no encontrada")
+        
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+@app.get('/api/services/users')
+def list_services_users(user: dict = Depends(get_current_user)):
+    users = []
+    
+    # Read from Recetas
+    try:
+        conn = get_service_db_connection('recetas')
+        cursor = conn.cursor()
+        cursor.execute("SELECT username, created_at FROM users")
+        for row in cursor.fetchall():
+            users.append({
+                'service': 'recetas',
+                'username': row['username'],
+                'created_at': row['created_at']
+            })
+        conn.close()
+    except Exception:
+        pass
+
+    # Read from EKG
+    try:
+        conn = get_service_db_connection('ekg')
+        cursor = conn.cursor()
+        cursor.execute("SELECT username, created_at FROM users")
+        for row in cursor.fetchall():
+            users.append({
+                'service': 'ekg',
+                'username': row['username'],
+                'created_at': row['created_at']
+            })
+        conn.close()
+    except Exception:
+        pass
+
+    return users
+
+@app.post('/api/services/users')
+def create_service_user(req: ServiceUserRequest, user: dict = Depends(get_current_user)):
+    username = req.username.strip()
+    if not username:
+        raise HTTPException(status_code=400, detail="El usuario no puede estar vacío")
+        
+    import re
+    if not re.match(r'^[a-zA-Z0-9_-]+$', username):
+        raise HTTPException(status_code=400, detail="El nombre de usuario contiene caracteres no válidos")
+
+    try:
+        conn = get_service_db_connection(req.service)
+        cursor = conn.cursor()
+        cursor.execute("INSERT INTO users (username, password) VALUES (?, ?)", (username, req.password))
+        conn.commit()
+        conn.close()
+        log_activity(user['username'], 'CREATE_SERVICE_USER', f"Usuario {username} creado en {req.service}")
+    except sqlite3.IntegrityError:
+        raise HTTPException(status_code=400, detail=f"El usuario {username} ya existe en {req.service}")
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+        
+    return {"success": True, "message": "Usuario creado correctamente"}
+
+@app.put('/api/services/users/{service}/{username}')
+def update_service_user_password(service: str, username: str, req: UpdateServiceUserPasswordRequest, user: dict = Depends(get_current_user)):
+    try:
+        conn = get_service_db_connection(service)
+        cursor = conn.cursor()
+        cursor.execute("UPDATE users SET password = ? WHERE username = ?", (req.password, username))
+        conn.commit()
+        conn.close()
+        log_activity(user['username'], 'UPDATE_SERVICE_USER', f"Contraseña actualizada para {username} en {service}")
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+        
+    return {"success": True, "message": "Contraseña actualizada correctamente"}
+
+@app.delete('/api/services/users/{service}/{username}')
+def delete_service_user(service: str, username: str, user: dict = Depends(get_current_user)):
+    # Prevent deleting default accounts to avoid locking out users
+    if username.lower() in {'obs', 'receta', 'admin'} and service in {'recetas', 'ekg'}:
+        raise HTTPException(status_code=400, detail="No se pueden eliminar las cuentas de administrador por defecto")
+
+    try:
+        conn = get_service_db_connection(service)
+        cursor = conn.cursor()
+        cursor.execute("DELETE FROM users WHERE username = ?", (username,))
+        conn.commit()
+        conn.close()
+        log_activity(user['username'], 'DELETE_SERVICE_USER', f"Usuario {username} eliminado de {service}")
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+        
+    return {"success": True, "message": "Usuario eliminado correctamente"}
 
 
 @app.exception_handler(HTTPException)

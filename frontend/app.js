@@ -5,11 +5,13 @@
 let accessToken = null;
 let refreshInterval = null;
 let activeTab = 'tab-resumen';
-let activeDockerSub = 'docker-containers';
 let processInterval = null;
 let logRefreshInterval = null;
 let currentLoggingContainerId = null;
 let editingUserId = null;
+let cpuChart = null;
+let ramChart = null;
+let chartInterval = null;
 
 // ─── DOM References ───
 const $ = (id) => document.getElementById(id);
@@ -112,6 +114,11 @@ async function api(path, method = 'GET', body = null) {
 // ─── Bootstrapper ───
 async function initialize() {
   try {
+    $('login-button').addEventListener('click', handleLogin);
+    $('password').addEventListener('keydown', (e) => { if (e.key === 'Enter') handleLogin(); });
+    logoutButton.addEventListener('click', handleLogout);
+    $('logout-button-header').addEventListener('click', handleLogout);
+
     const storedToken = localStorage.getItem('access_token');
     const storedUsername = localStorage.getItem('user_username');
     const storedRole = localStorage.getItem('user_role');
@@ -126,14 +133,11 @@ async function initialize() {
       sidebar.classList.remove('hidden', 'collapsed');
       await switchTab('tab-resumen');
       startAutoRefresh();
+      initCharts();
+      loadGitRepos();
     } else {
       sidebar.classList.add('hidden');
     }
-
-    $('login-button').addEventListener('click', handleLogin);
-    $('password').addEventListener('keydown', (e) => { if (e.key === 'Enter') handleLogin(); });
-    logoutButton.addEventListener('click', handleLogout);
-    $('logout-button-header').addEventListener('click', handleLogout);
 
     toggleSidebarBtn.addEventListener('click', () => {
       sidebar.classList.toggle('collapsed');
@@ -142,17 +146,6 @@ async function initialize() {
 
     document.querySelectorAll('.nav-item').forEach((btn) => {
       btn.addEventListener('click', () => switchTab(btn.dataset.target));
-    });
-
-    document.querySelectorAll('.sub-nav-btn').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        document.querySelectorAll('.sub-nav-btn').forEach(b => b.classList.remove('active'));
-        btn.classList.add('active');
-        activeDockerSub = btn.dataset.sub;
-        document.querySelectorAll('.sub-pane-content').forEach(pane => pane.classList.add('hidden'));
-        $(activeDockerSub).classList.remove('hidden');
-        refreshDockerTab();
-      });
     });
 
     refreshButton.addEventListener('click', () => refreshActiveTab());
@@ -164,27 +157,19 @@ async function initialize() {
       if (btn) showDiskHealth(btn.dataset.device);
     });
 
-    document.querySelectorAll('[data-service]').forEach((btn) => {
-      btn.addEventListener('click', () => handleServiceAction(btn));
-    });
-
     $('ping-submit').addEventListener('click', handlePing);
     $('ping-host').addEventListener('keydown', (e) => { if (e.key === 'Enter') handlePing(); });
-
-    $('docker-search').addEventListener('input', (e) => filterTableRows('docker-containers-list', e.target.value.toLowerCase()));
-    $('connection-filter-state').addEventListener('change', () => refreshNetworkTab());
-    $('connection-search').addEventListener('input', (e) => filterTableRows('network-connections-list', e.target.value.toLowerCase()));
-    $('process-search').addEventListener('input', (e) => filterTableRows('process-list', e.target.value.toLowerCase()));
-    $('process-auto-refresh').addEventListener('change', (e) => {
-      if (e.target.checked) startProcessInterval();
-      else if (processInterval) clearInterval(processInterval);
-    });
 
     $('logs-modal-close').addEventListener('click', closeLogsModal);
     $('logs-refresh').addEventListener('click', () => loadDockerLogs(currentLoggingContainerId));
     $('logs-tail').addEventListener('change', () => {
       if (currentLoggingContainerId) loadDockerLogs(currentLoggingContainerId);
     });
+
+    // Service credentials modal
+    $('service-cred-modal-cancel').addEventListener('click', () => $('service-cred-modal').classList.add('hidden'));
+    $('service-cred-modal-save').addEventListener('click', saveCredential);
+    $('service-cred-modal').addEventListener('click', (e) => { if (e.target === $('service-cred-modal')) $('service-cred-modal').classList.add('hidden'); });
 
     // Users tab
     $('btn-new-user').addEventListener('click', () => openUserModal(null));
@@ -195,6 +180,9 @@ async function initialize() {
     // Logs tab
     $('btn-refresh-logs').addEventListener('click', loadActivityLogs);
     $('log-search').addEventListener('input', (e) => filterTableRows('logs-list', e.target.value.toLowerCase()));
+
+    // Summary tab
+    $('btn-print-summary').addEventListener('click', printSummary);
 
   } catch (err) {
     showToast(`Error al inicializar: ${err.message}`, 'error');
@@ -239,6 +227,8 @@ async function handleLogin() {
     showToast(`Sesión iniciada como ${username}`, 'success');
     await switchTab('tab-resumen');
     startAutoRefresh();
+    initCharts();
+    loadGitRepos();
   } catch (err) {
     loginMessage.textContent = err.message;
     loginMessage.classList.add('visible');
@@ -255,6 +245,7 @@ async function handleLogout() {
   localStorage.removeItem('user_role');
   if (refreshInterval) clearInterval(refreshInterval);
   if (processInterval) clearInterval(processInterval);
+  if (chartInterval) clearInterval(chartInterval);
   closeLogsModal();
   sidebar.classList.add('hidden');
   document.querySelectorAll('.tab-pane').forEach(p => p.classList.add('hidden'));
@@ -278,19 +269,19 @@ async function switchTab(tabId) {
   });
   document.querySelectorAll('.tab-pane').forEach((pane) => pane.classList.add('hidden'));
   $(tabId).classList.remove('hidden');
-  if (processInterval) clearInterval(processInterval);
   await refreshActiveTab();
-  if (tabId === 'tab-monitoreo' && $('process-auto-refresh').checked) startProcessInterval();
 }
 
 function getSubtitleForTab(tabId) {
   const map = {
-    'tab-resumen': 'Información general de salud y servicios locales del servidor',
-    'tab-docker': 'Administración completa de contenedores, imágenes, volúmenes y redes Docker',
-    'tab-redes': 'Inspección de sockets TCP/UDP, interfaces de red locales y diagnósticos',
-    'tab-monitoreo': 'Monitoreo de recursos del sistema en tiempo real y administrador de tareas',
+    'tab-resumen': 'Información general de salud, rendimiento de hardware y diagnósticos del servidor',
+    'tab-orthanc': 'Detalles técnicos de Docker, redes, volumen de almacenamiento y contraseñas de Orthanc',
+    'tab-recetas': 'Detalles técnicos de Docker, redes, volumen de almacenamiento y contraseñas de Recetas',
+    'tab-ekg': 'Detalles técnicos de Docker, redes, volumen de almacenamiento y contraseñas de Electrocardiogramas',
+    'tab-videototem': 'Detalles de orquestación Compose, puertos y contraseñas internas de VideoTotem',
     'tab-usuarios': 'Gestión de cuentas de acceso al panel de control',
     'tab-logs': 'Historial de cambios y acciones realizadas en el sistema',
+    'tab-resumen-descargable': 'Resumen imprimible de servicios, IPs y puertos de acceso',
   };
   return map[tabId] || 'Supervisión y gestión del servidor';
 }
@@ -299,26 +290,21 @@ function getSubtitleForTab(tabId) {
 function startAutoRefresh() {
   if (refreshInterval) clearInterval(refreshInterval);
   refreshInterval = setInterval(() => {
-    if (activeTab !== 'tab-monitoreo') refreshActiveTab(true);
+    refreshActiveTab(true);
   }, 30000);
-}
-
-function startProcessInterval() {
-  if (processInterval) clearInterval(processInterval);
-  processInterval = setInterval(() => {
-    if (activeTab === 'tab-monitoreo') loadProcesses(true);
-  }, 5000);
 }
 
 async function refreshActiveTab(silent = false) {
   if (!silent) setButtonLoading(refreshButton, true);
   try {
     if (activeTab === 'tab-resumen') await refreshResumenTab();
-    else if (activeTab === 'tab-docker') await refreshDockerTab();
-    else if (activeTab === 'tab-redes') await refreshNetworkTab();
-    else if (activeTab === 'tab-monitoreo') await refreshMonitoringTab();
+    else if (activeTab === 'tab-orthanc') await refreshOrthancTab();
+    else if (activeTab === 'tab-recetas') await refreshRecetasTab();
+    else if (activeTab === 'tab-ekg') await refreshEkgTab();
+    else if (activeTab === 'tab-videototem') await refreshVideoTotemTab();
     else if (activeTab === 'tab-usuarios') await loadUsers();
     else if (activeTab === 'tab-logs') await loadActivityLogs();
+    else if (activeTab === 'tab-resumen-descargable') await refreshSummaryTab();
     const now = new Date().toLocaleTimeString('es-CR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
     lastUpdate.textContent = `Actualizado: ${now}`;
   } catch (err) {
@@ -327,6 +313,99 @@ async function refreshActiveTab(silent = false) {
     if (!silent) setButtonLoading(refreshButton, false);
   }
 }
+
+// ══════════════════════════════════════════════════════
+//  CHARTS & GIT
+// ══════════════════════════════════════════════════════
+function initCharts() {
+  if (cpuChart) cpuChart.destroy();
+  if (ramChart) ramChart.destroy();
+  
+  const commonOptions = {
+    responsive: true,
+    animation: false,
+    scales: {
+      x: { display: false },
+      y: { min: 0, max: 100, ticks: { color: '#a0aabf' }, grid: { color: 'rgba(255,255,255,0.05)' } }
+    },
+    plugins: { legend: { display: false } }
+  };
+  
+  const ctxCpu = document.getElementById('cpuChart').getContext('2d');
+  cpuChart = new Chart(ctxCpu, {
+    type: 'line',
+    data: { labels: Array(20).fill(''), datasets: [{ data: Array(20).fill(0), borderColor: '#42a5f5', backgroundColor: 'rgba(66, 165, 245, 0.2)', fill: true, tension: 0.4 }] },
+    options: commonOptions
+  });
+  
+  const ctxRam = document.getElementById('ramChart').getContext('2d');
+  ramChart = new Chart(ctxRam, {
+    type: 'line',
+    data: { labels: Array(20).fill(''), datasets: [{ data: Array(20).fill(0), borderColor: '#66bb6a', backgroundColor: 'rgba(102, 187, 106, 0.2)', fill: true, tension: 0.4 }] },
+    options: commonOptions
+  });
+
+  if (chartInterval) clearInterval(chartInterval);
+  chartInterval = setInterval(updateCharts, 3000);
+  updateCharts();
+}
+
+async function updateCharts() {
+  try {
+    if (activeTab !== 'tab-resumen') return;
+    const stats = await api('api/monitoring/stats');
+    
+    cpuChart.data.datasets[0].data.shift();
+    cpuChart.data.datasets[0].data.push(stats.cpu_percent);
+    cpuChart.update();
+    
+    ramChart.data.datasets[0].data.shift();
+    ramChart.data.datasets[0].data.push(stats.ram_percent);
+    ramChart.update();
+  } catch (e) {
+    console.error('Error updating charts', e);
+  }
+}
+
+async function loadGitRepos() {
+  const tbody = $('git-repos-list');
+  try {
+    const repos = await api('api/git/repos');
+    if (repos.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="3" class="text-center text-muted">No se encontraron repositorios Git.</td></tr>';
+      return;
+    }
+    tbody.innerHTML = repos.map(r => `
+      <tr>
+        <td style="font-weight:bold; color:#fff;">${r.name}</td>
+        <td class="mono" style="font-size:0.8rem;">${r.path}</td>
+        <td class="text-right">
+          <button class="btn btn-secondary btn-sm" onclick="gitAction('${r.name}', 'pull', this)">⬇️ Pull</button>
+          <button class="btn btn-primary btn-sm" onclick="gitAction('${r.name}', 'push', this)">⬆️ Push</button>
+        </td>
+      </tr>
+    `).join('');
+  } catch (e) {
+    tbody.innerHTML = `<tr><td colspan="3" class="text-center" style="color:var(--danger)">Error: ${e.message}</td></tr>`;
+  }
+}
+
+window.gitAction = async function(repoName, action, btn) {
+  setButtonLoading(btn, true);
+  try {
+    const res = await api(`api/git/${repoName}/${action}`, 'POST');
+    if (res.exit_code === 0) {
+      showToast(`${action.toUpperCase()} exitoso en ${repoName}`, 'success');
+      console.log(res.stdout);
+    } else {
+      showToast(`Error en ${action}: ${res.stderr || res.stdout}`, 'error');
+    }
+  } catch (e) {
+    showToast(`Error al ejecutar ${action}: ${e.message}`, 'error');
+  } finally {
+    setButtonLoading(btn, false);
+  }
+};
 
 // ══════════════════════════════════════════════════════
 //  1. TAB: RESUMEN
@@ -342,69 +421,43 @@ async function refreshResumenTab() {
   const isOnline = srv.status === 'online';
   $('srv-status').innerHTML = isOnline ? makeBadge('En línea', 'status-online') : makeBadge('Apagado', 'status-offline');
   $('srv-hostname').textContent = srv.hostname || '—';
-  $('srv-cpu').textContent = srv.cpu || '—';
-  $('srv-memory').textContent = srv.memory || '—';
   $('srv-uptime').textContent = (srv.uptime || '').replace(/^.*up\s+/, 'up ').trim() || '—';
 
-  // Recetas status
-  const recetasSt = (status.recetas && status.recetas.status) || 'unknown';
-  const recetasBadge = document.getElementById('recetas-badge');
-  const recetasDetail = document.getElementById('recetas-detail');
-  if (recetasBadge) recetasBadge.innerHTML = serviceStatusBadge(recetasSt);
-  if (recetasDetail) recetasDetail.textContent = `Estado Docker: ${recetasSt}`;
+  // CPU
+  const cpuPct = parseFloat((srv.cpu || '0%').replace('%', '')) || 0;
+  if ($('monitor-cpu-val')) $('monitor-cpu-val').textContent = `${cpuPct.toFixed(1)}%`;
+  if ($('monitor-cpu-fill')) $('monitor-cpu-fill').style.width = `${cpuPct}%`;
 
-  // Orthanc status
-  const orthancSt = status.orthanc.status || 'unknown';
-  const orthancBadge = document.getElementById('orthanc-badge');
-  const orthancDetail = document.getElementById('orthanc-detail');
-  if (orthancBadge) orthancBadge.innerHTML = serviceStatusBadge(orthancSt);
-  if (orthancDetail) orthancDetail.textContent = `Estado Docker: ${orthancSt}`;
+  // RAM
+  const ramStr = srv.memory || '';
+  const ramMatch = ramStr.match(/^([^\s]+)\s*\(([^)]+)%\)/);
+  if (ramMatch) {
+    if ($('monitor-ram-val')) $('monitor-ram-val').textContent = ramMatch[1];
+    const ramPct = parseFloat(ramMatch[2]) || 0;
+    if ($('monitor-ram-pct')) $('monitor-ram-pct').textContent = `${ramPct.toFixed(1)}% en uso`;
+    if ($('monitor-ram-fill')) $('monitor-ram-fill').style.width = `${ramPct}%`;
+  }
 
-  // VideoTotem — show
-  const allServices = status.videoTotem.all_services || [];
-  const runningServices = status.videoTotem.running_services || [];
-  const totalContainers = allServices.length;
-  const runningCount = runningServices.length;
-
-  if (totalContainers === 0) {
-    // No info at all — could be compose not found
-    $('videototem-badge').innerHTML = makeBadge('No disponible', 'status-unknown');
-    $('videototem-detail').textContent = status.videoTotem.error || 'No se pudo leer el estado de compose';
-    $('videototem-services-table').style.display = 'none';
-  } else if (runningCount === 0) {
-    $('videototem-badge').innerHTML = makeBadge('Detenido', 'status-offline');
-    $('videototem-detail').textContent = `0 / ${totalContainers} contenedores activos`;
-    renderVideoTotemTable(allServices);
-  } else if (runningCount === totalContainers) {
-    $('videototem-badge').innerHTML = makeBadge(`Activo (${runningCount})`, 'status-online');
-    $('videototem-detail').textContent = `${runningCount} / ${totalContainers} contenedores corriendo`;
-    renderVideoTotemTable(allServices);
-  } else {
-    $('videototem-badge').innerHTML = makeBadge(`Parcial (${runningCount}/${totalContainers})`, 'status-warning');
-    $('videototem-detail').textContent = `${runningCount} / ${totalContainers} contenedores activos`;
-    renderVideoTotemTable(allServices);
+  // Disk root
+  if (storage.disk_usage) {
+    const lines = storage.disk_usage.trim().split('\n');
+    let rootDiskPct = 0;
+    for (let i = 1; i < lines.length; i++) {
+      const parts = lines[i].trim().split(/\s+/);
+      if (parts.length >= 7 && parts[6] === '/') {
+        rootDiskPct = parseInt(parts[5], 10) || 0;
+        break;
+      }
+    }
+    if ($('monitor-disk-val')) $('monitor-disk-val').textContent = `${rootDiskPct}%`;
+    const fillEl = $('monitor-disk-fill');
+    if (fillEl) {
+      fillEl.style.width = `${rootDiskPct}%`;
+      fillEl.className = 'progress-fill' + (rootDiskPct >= 90 ? ' critical' : rootDiskPct >= 75 ? ' warn' : '');
+    }
   }
 
   renderStorageDisks(storage, health);
-}
-
-function renderVideoTotemTable(services) {
-  const tableEl = $('videototem-services-table');
-  const bodyEl = $('videototem-services-body');
-  if (!services || services.length === 0) {
-    tableEl.style.display = 'none';
-    return;
-  }
-  tableEl.style.display = '';
-  bodyEl.innerHTML = services.map(s => {
-    const isUp = /up/i.test(s.status);
-    const badge = isUp ? makeBadge('running', 'status-online') : makeBadge('stopped', 'status-offline');
-    const shortName = s.name.replace('multitotemvideo-', '').replace(/-1$/, '');
-    return `<tr>
-      <td class="mono" style="font-size:0.78rem;">${shortName}</td>
-      <td>${badge} <span style="font-size:0.72rem; color:var(--text-muted);">${s.status}</span></td>
-    </tr>`;
-  }).join('');
 }
 
 function renderStorageDisks(data, health) {
@@ -588,110 +641,283 @@ async function showDiskHealth(devName) {
   }
 }
 
+
 // ══════════════════════════════════════════════════════
-//  2. TAB: DOCKER
+//  2. TABS: SERVICIOS (ORTHANC, RECETAS, EKG, VIDEOTOTEM)
 // ══════════════════════════════════════════════════════
-async function refreshDockerTab() {
-  if (activeDockerSub === 'docker-containers') await loadDockerContainers();
-  else if (activeDockerSub === 'docker-images') await loadDockerImages();
-  else if (activeDockerSub === 'docker-volumes') await loadDockerVolumes();
-  else if (activeDockerSub === 'docker-networks') await loadDockerNetworks();
+async function refreshOrthancTab() {
+  const [inspect] = await Promise.all([
+    api('api/services/inspect/orthanc').catch(() => null),
+    loadCredentials('orthanc')
+  ]);
+  const status = inspect ? inspect.status : 'inactive';
+  $('orthanc-badge-tab').innerHTML = serviceStatusBadge(status);
+  renderInspectInfo(inspect, 'inspect-orthanc');
 }
 
-async function loadDockerContainers() {
-  const listEl = $('docker-containers-list');
+async function refreshRecetasTab() {
+  const [inspect] = await Promise.all([
+    api('api/services/inspect/recetas_app').catch(() => null),
+    loadCredentials('recetas')
+  ]);
+  const status = inspect ? inspect.status : 'inactive';
+  $('recetas-badge-tab').innerHTML = serviceStatusBadge(status);
+  renderInspectInfo(inspect, 'inspect-recetas');
+}
+
+async function refreshEkgTab() {
+  const [inspect] = await Promise.all([
+    api('api/services/inspect/ekg_manager').catch(() => null),
+    loadCredentials('ekg')
+  ]);
+  const status = inspect ? inspect.status : 'inactive';
+  $('ekg-badge-tab').innerHTML = serviceStatusBadge(status);
+  renderInspectInfo(inspect, 'inspect-ekg');
+}
+
+async function refreshVideoTotemTab() {
+  const [status] = await Promise.all([
+    api('api/dashboard'),
+    loadCredentials('videototem')
+  ]);
+
+  const allServices = status.videoTotem.all_services || [];
+  const runningServices = status.videoTotem.running_services || [];
+  const totalContainers = allServices.length;
+  const runningCount = runningServices.length;
+
+  const badgeEl = $('videototem-badge-tab');
+  const detailEl = $('videototem-detail-tab');
+
+  if (totalContainers === 0) {
+    badgeEl.innerHTML = makeBadge('No disponible', 'status-unknown');
+    detailEl.textContent = status.videoTotem.error || 'No se pudo leer el estado de compose';
+    $('videototem-compose-containers').innerHTML = '<tr><td colspan="3" class="text-center text-muted">Stack no desplegado o no encontrado.</td></tr>';
+  } else if (runningCount === 0) {
+    badgeEl.innerHTML = makeBadge('Detenido', 'status-offline');
+    detailEl.textContent = `0 / ${totalContainers} contenedores activos`;
+    renderVideoTotemComposeTable(allServices);
+  } else if (runningCount === totalContainers) {
+    badgeEl.innerHTML = makeBadge(`Activo (${runningCount})`, 'status-online');
+    detailEl.textContent = `${runningCount} / ${totalContainers} contenedores corriendo`;
+    renderVideoTotemComposeTable(allServices);
+  } else {
+    badgeEl.innerHTML = makeBadge(`Parcial (${runningCount}/${totalContainers})`, 'status-warning');
+    detailEl.textContent = `${runningCount} / ${totalContainers} contenedores activos`;
+    renderVideoTotemComposeTable(allServices);
+  }
+}
+
+function renderVideoTotemComposeTable(services) {
+  const bodyEl = $('videototem-compose-containers');
+  bodyEl.innerHTML = services.map(s => {
+    const isUp = /up/i.test(s.status);
+    const badge = isUp ? makeBadge('running', 'status-online') : makeBadge('stopped', 'status-offline');
+    const shortName = s.name.replace('multitotemvideo-', '').replace(/-1$/, '');
+    const actionBtn = isUp
+      ? `<button class="btn btn-danger btn-sm" onclick="runContainerActionDirect('${s.name}', 'stop')">⏹</button>`
+      : `<button class="btn btn-success btn-sm" onclick="runContainerActionDirect('${s.name}', 'start')">▶</button>`;
+    const logsBtn = `<button class="btn btn-secondary btn-sm" onclick="openLogsModal('${s.name}', '${shortName}')">📋 Logs</button>`;
+    return `<tr>
+      <td class="mono" style="font-size:0.78rem; font-weight:600; color:#fff;">${shortName}</td>
+      <td>${badge} <span style="font-size:0.72rem; color:var(--text-muted);">${s.status}</span></td>
+      <td><div style="display:inline-flex; gap:5px;">${actionBtn}${logsBtn}</div></td>
+    </tr>`;
+  }).join('');
+}
+
+window.runContainerActionDirect = async function(containerName, action) {
+  const verbs = { start: 'iniciar', stop: 'detener', restart: 'reiniciar' };
+  showToast(`Ejecutando ${verbs[action]}...`, 'info');
   try {
-    const data = await api('api/docker/containers');
-    if (data.length === 0) {
-      listEl.innerHTML = `<tr><td colspan="6" class="text-center text-muted">No se encontraron contenedores Docker en el host.</td></tr>`;
+    const res = await api(`api/docker/containers/${containerName}/${action}`, 'POST');
+    if (res.exit_code === 0) {
+      showToast(`Servicio ${verbs[action]} completado`, 'success');
+      setTimeout(() => refreshActiveTab(), 1500);
+    } else {
+      showToast(`Error: ${res.stderr || res.stdout || 'Fallo'}`, 'error');
+    }
+  } catch (err) {
+    showToast(`Error: ${err.message}`, 'error');
+  }
+};
+
+window.handleServiceActionDirect = async function(service, action) {
+  const verbs = { start: 'Iniciando', stop: 'Deteniendo', restart: 'Reiniciando' };
+  showToast(`${verbs[action]} ${service}...`, 'info');
+  try {
+    const result = await api(`api/service/${service}/${action}`, 'POST');
+    const isOk = result.exit_code === 0;
+    showToast(
+      isOk ? `${service}: ${action} completado` : `${service}: ${action} fallido`,
+      isOk ? 'success' : 'error'
+    );
+    setTimeout(() => refreshActiveTab(), 2000);
+  } catch (err) {
+    showToast(`Error: ${err.message}`, 'error');
+  }
+};
+
+function renderInspectInfo(inspect, elementId) {
+  const container = $(elementId).querySelector('.inspect-container-info');
+  if (!inspect) {
+    container.innerHTML = `<p class="text-muted" style="text-align:center;padding:20px;">⚠️ Contenedor no encontrado o detenido.</p>`;
+    return;
+  }
+  const portsHtml = inspect.ports.map(p => {
+    let hostBindings = p.host_bindings.length > 0 ? p.host_bindings.join(', ') : 'Ninguno';
+    hostBindings = hostBindings.replace(/0\.0\.0\.0/g, '192.0.2.10').replace(/::/g, '192.0.2.10');
+    return `<tr><td>${p.container_port}</td><td>➜</td><td><strong>${hostBindings}</strong></td></tr>`;
+  }).join('');
+  const networksHtml = Object.entries(inspect.networks).map(([name, net]) => {
+    return `<tr><td>Red: <strong>${name}</strong></td><td>IP: <strong>${net.ip_address || '—'}</strong></td><td>Gateway: ${net.gateway || '—'}</td></tr>`;
+  }).join('');
+  const mountsHtml = inspect.mounts.map(m => {
+    const typeIcon = m.destination.includes('config') ? '⚙️' : '📁';
+    const shortSource = m.source.substring(0, 45) + (m.source.length > 45 ? '…' : '');
+    const rwBadge = m.rw ? '<span class="badge badge-ok" style="font-size:0.7rem;padding:1px 6px;">Lectura/Escritura</span>' : '<span class="badge badge-warn" style="font-size:0.7rem;padding:1px 6px;">Solo Lectura</span>';
+    return `
+      <div style="padding: 8px 12px; background: rgba(255,255,255,0.02); border: 1px solid var(--border); border-radius: 6px; margin-bottom: 8px; font-size: 0.8rem;">
+        <div style="font-weight: 600; color: #fff;">${typeIcon} ${m.destination}</div>
+        <div class="mono" style="color: var(--text-muted); font-size: 0.74rem; margin-top: 2px;" title="${m.source}">Host: ${shortSource}</div>
+        <div style="margin-top: 4px;">${rwBadge}</div>
+      </div>`;
+  }).join('') || '<p class="text-muted">Sin volumenes montados.</p>';
+  container.innerHTML = `
+    <div style="display: grid; grid-template-columns: 1fr; gap: 14px;">
+      <div>
+        <div style="font-size: 0.74rem; color: var(--text-muted); margin-bottom: 2px;">Imagen Docker</div>
+        <div class="mono" style="color: #fff; font-size: 0.8rem; background: rgba(0,0,0,0.2); padding: 4px 8px; border-radius: 4px; display: inline-block; word-break: break-all;">${inspect.image}</div>
+      </div>
+      <div>
+        <div style="font-size: 0.74rem; color: var(--text-muted); margin-bottom: 4px;">Redes y Direcciones IP</div>
+        <table class="health-table" style="font-size: 0.8rem; margin: 0;">${networksHtml}</table>
+      </div>
+      <div>
+        <div style="font-size: 0.74rem; color: var(--text-muted); margin-bottom: 4px;">Puertos Mapeados</div>
+        <table class="health-table" style="font-size: 0.8rem; margin: 0; width: auto;">${portsHtml || '<tr><td colspan="3" class="text-muted">Ningún puerto expuesto</td></tr>'}</table>
+      </div>
+      <div>
+        <div style="font-size: 0.74rem; color: var(--text-muted); margin-bottom: 6px;">Montajes de Volumen</div>
+        ${mountsHtml}
+      </div>
+    </div>`;
+}
+
+// ══════════════════════════════════════════════════════
+//  CREDENCIALES DE SERVICIOS (CRUD)
+// ══════════════════════════════════════════════════════
+async function loadCredentials(service) {
+  const tbody = $(`creds-list-${service}`);
+  if (!tbody) return;
+  try {
+    const creds = await api(`api/service-credentials/${service}`);
+    if (creds.length === 0) {
+      tbody.innerHTML = `<tr><td colspan="5" class="text-center text-muted">No hay credenciales guardadas para este servicio.</td></tr>`;
       return;
     }
-    listEl.innerHTML = data.map((c) => {
-      const isRunning = c.State.toLowerCase() === 'running';
-      const badge = isRunning ? makeBadge('Running', 'status-online') : makeBadge(c.State, 'status-offline');
-      const startBtn = !isRunning ? `<button class="btn btn-success btn-sm" onclick="runContainerAction('${c.ID}', 'start')">▶ Iniciar</button>` : '';
-      const stopBtn = isRunning ? `<button class="btn btn-danger btn-sm" onclick="runContainerAction('${c.ID}', 'stop')">⏹ Detener</button>` : '';
-      const restartBtn = `<button class="btn btn-warning btn-sm" onclick="runContainerAction('${c.ID}', 'restart')">🔄</button>`;
-      const removeBtn = `<button class="btn btn-secondary btn-sm" onclick="runContainerAction('${c.ID}', 'remove')" title="Eliminar"><span style="color:var(--danger)">🗑</span></button>`;
-      const logsBtn = `<button class="btn btn-secondary btn-sm" onclick="openLogsModal('${c.ID}', '${c.Names}')">📋 Logs</button>`;
+    tbody.innerHTML = creds.map(c => {
+      const notes = c.notes ? c.notes : '—';
       return `
         <tr>
-          <td style="font-weight:600; color:#fff;">${c.Names}</td>
-          <td class="mono" title="${c.Image}">${c.Image.substring(0, 38)}${c.Image.length > 38 ? '…' : ''}</td>
-          <td>${badge}</td>
-          <td>${c.Status}</td>
-          <td class="mono" style="font-size:0.76rem;">${c.Ports || '—'}</td>
-          <td class="text-right"><div style="display:inline-flex; gap:5px;">${startBtn}${stopBtn}${restartBtn}${logsBtn}${removeBtn}</div></td>
+          <td style="font-weight:600; color:#fff;">${c.label}</td>
+          <td class="mono">${c.username}</td>
+          <td>
+            <div style="display: flex; align-items: center; gap: 8px;">
+              <input type="password" value="${c.password}" class="mono password-field" readonly style="background:transparent; border:none; color:var(--text-main); font-family:monospace; font-size:0.85rem; width:120px;" />
+              <button class="btn btn-ghost btn-sm toggle-password-btn" onclick="togglePasswordVisibility(this)">👁️</button>
+            </div>
+          </td>
+          <td style="font-size: 0.78rem; color:var(--text-muted); max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${notes}">${notes}</td>
+          <td class="text-right">
+            <div style="display:inline-flex; gap:5px;">
+              <button class="btn btn-secondary btn-sm" onclick="editCredential(${c.id}, '${c.service}', '${c.label.replace(/'/g, "\\'")}', '${c.username.replace(/'/g, "\\'")}', '${c.password.replace(/'/g, "\\'")}', '${c.notes ? c.notes.replace(/'/g, "\\'").replace(/\n/g, "\\n") : ''}')">✏️</button>
+              <button class="btn btn-danger btn-sm" onclick="deleteCredential(${c.id}, '${c.service}')">🗑</button>
+            </div>
+          </td>
         </tr>`;
     }).join('');
-    const query = $('docker-search').value.toLowerCase();
-    if (query) filterTableRows('docker-containers-list', query);
   } catch (err) {
-    listEl.innerHTML = `<tr><td colspan="6" class="text-center" style="color:var(--danger)">Error: ${err.message}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="5" class="text-center" style="color:var(--danger)">Error: ${err.message}</td></tr>`;
   }
 }
 
-async function loadDockerImages() {
-  const listEl = $('docker-images-list');
+window.togglePasswordVisibility = function(btn) {
+  const container = btn.closest('div');
+  const input = container.querySelector('.password-field');
+  if (input.type === 'password') {
+    input.type = 'text';
+    btn.textContent = '🔒';
+  } else {
+    input.type = 'password';
+    btn.textContent = '👁️';
+  }
+};
+
+window.openCredModal = function(service, credId) {
+  $('c-id').value = credId || '';
+  $('c-service').value = service;
+  $('c-label').value = '';
+  $('c-username').value = '';
+  $('c-password').value = '';
+  $('c-notes').value = '';
+  $('service-cred-modal-title').textContent = credId ? '✏️ Editar Credencial' : '➕ Agregar Credencial';
+  $('service-cred-modal-msg').textContent = '';
+  $('service-cred-modal').classList.remove('hidden');
+};
+
+window.editCredential = function(id, service, label, username, password, notes) {
+  $('c-id').value = id;
+  $('c-service').value = service;
+  $('c-label').value = label;
+  $('c-username').value = username;
+  $('c-password').value = password;
+  $('c-notes').value = notes || '';
+  $('service-cred-modal-title').textContent = '✏️ Editar Credencial';
+  $('service-cred-modal-msg').textContent = '';
+  $('service-cred-modal').classList.remove('hidden');
+};
+
+async function saveCredential() {
+  const id = $('c-id').value;
+  const service = $('c-service').value;
+  const label = $('c-label').value.trim();
+  const username = $('c-username').value.trim();
+  const password = $('c-password').value.trim();
+  const notes = $('c-notes').value.trim();
+  if (!label || !username || !password) {
+    $('service-cred-modal-msg').textContent = 'Por favor completa los campos obligatorios.';
+    return;
+  }
   try {
-    const data = await api('api/docker/images');
-    if (data.length === 0) {
-      listEl.innerHTML = `<tr><td colspan="6" class="text-center text-muted">No se encontraron imágenes Docker.</td></tr>`;
-      return;
+    if (id) {
+      await api(`api/service-credentials/${id}`, 'PUT', { label, username, password, notes });
+      showToast('Credencial actualizada', 'success');
+    } else {
+      await api('api/service-credentials', 'POST', { service, label, username, password, notes });
+      showToast('Credencial agregada', 'success');
     }
-    listEl.innerHTML = data.map((img) => `
-      <tr>
-        <td class="mono">${img.ID.substring(0, 12)}</td>
-        <td style="font-weight:600; color:#fff;">${img.Repository}</td>
-        <td class="mono">${img.Tag}</td>
-        <td>${img.Size}</td>
-        <td class="mono" style="font-size:0.75rem;">${img.CreatedAt}</td>
-        <td class="text-right"><button class="btn btn-danger btn-sm" onclick="removeDockerImage('${img.ID}')">🗑 Eliminar</button></td>
-      </tr>`).join('');
+    $('service-cred-modal').classList.add('hidden');
+    await loadCredentials(service);
   } catch (err) {
-    listEl.innerHTML = `<tr><td colspan="6" class="text-center" style="color:var(--danger)">Error: ${err.message}</td></tr>`;
+    $('service-cred-modal-msg').textContent = err.message;
   }
 }
 
-async function loadDockerVolumes() {
-  const listEl = $('docker-volumes-list');
+window.deleteCredential = async function(id, service) {
+  if (!await confirmModal('Eliminar credencial', '¿Estás seguro de eliminar esta credencial?')) return;
   try {
-    const data = await api('api/docker/volumes');
-    if (data.length === 0) {
-      listEl.innerHTML = `<tr><td colspan="3" class="text-center text-muted">No se encontraron volúmenes Docker.</td></tr>`;
-      return;
-    }
-    listEl.innerHTML = data.map((v) => `
-      <tr>
-        <td class="mono" style="font-weight:500; color:#fff;" title="${v.Name}">${v.Name.substring(0, 50)}${v.Name.length > 50 ? '...' : ''}</td>
-        <td class="mono">${v.Driver}</td>
-        <td class="text-right"><button class="btn btn-danger btn-sm" onclick="removeDockerVolume('${v.Name}')">🗑 Eliminar</button></td>
-      </tr>`).join('');
+    await api(`api/service-credentials/${id}`, 'DELETE');
+    showToast('Credencial eliminada', 'success');
+    await loadCredentials(service);
   } catch (err) {
-    listEl.innerHTML = `<tr><td colspan="3" class="text-center" style="color:var(--danger)">Error: ${err.message}</td></tr>`;
+    showToast(`Error: ${err.message}`, 'error');
   }
-}
+};
 
-async function loadDockerNetworks() {
-  const listEl = $('docker-networks-list');
-  try {
-    const data = await api('api/docker/networks');
-    if (data.length === 0) {
-      listEl.innerHTML = `<tr><td colspan="4" class="text-center text-muted">No se encontraron redes Docker.</td></tr>`;
-      return;
-    }
-    listEl.innerHTML = data.map((n) => `
-      <tr>
-        <td class="mono">${n.ID.substring(0, 12)}</td>
-        <td style="font-weight:600; color:#fff;">${n.Name}</td>
-        <td class="mono">${n.Driver}</td>
-        <td class="mono">${n.Scope}</td>
-      </tr>`).join('');
-  } catch (err) {
-    listEl.innerHTML = `<tr><td colspan="4" class="text-center" style="color:var(--danger)">Error: ${err.message}</td></tr>`;
-  }
-}
-
+// ══════════════════════════════════════════════════════
+//  DOCKER: CONTAINER ACTIONS & LOGS
+// ══════════════════════════════════════════════════════
 window.runContainerAction = async function(containerId, action) {
   const verbs = { start: 'iniciar', stop: 'detener', restart: 'reiniciar', remove: 'eliminar' };
   if (action === 'remove') {
@@ -703,7 +929,7 @@ window.runContainerAction = async function(containerId, action) {
     const res = await api(`api/docker/containers/${containerId}/${action}`, 'POST');
     if (res.exit_code === 0) {
       showToast(`Contenedor ${verbs[action]} exitosamente`, 'success');
-      setTimeout(() => loadDockerContainers(), 1200);
+      setTimeout(() => refreshActiveTab(), 1200);
     } else {
       showToast(`Error: ${res.stderr || res.stdout || 'Ver logs'}`, 'error');
     }
@@ -712,27 +938,6 @@ window.runContainerAction = async function(containerId, action) {
   }
 };
 
-window.removeDockerImage = async function(imageId) {
-  if (!await confirmModal('Eliminar imagen', `¿Forzar eliminación de la imagen ${imageId}?`)) return;
-  showToast('Eliminando imagen...', 'info');
-  try {
-    const res = await api(`api/docker/images/${imageId}/remove`, 'POST');
-    if (res.exit_code === 0) { showToast('Imagen eliminada', 'success'); setTimeout(() => loadDockerImages(), 1000); }
-    else showToast(`Error: ${res.stderr || res.stdout}`, 'error');
-  } catch (err) { showToast(`Error: ${err.message}`, 'error'); }
-};
-
-window.removeDockerVolume = async function(volName) {
-  if (!await confirmModal('Eliminar volumen', `¿Eliminar el volumen "${volName}"?`)) return;
-  showToast('Eliminando volumen...', 'info');
-  try {
-    const res = await api(`api/docker/volumes/${volName}/remove`, 'POST');
-    if (res.exit_code === 0) { showToast('Volumen eliminado', 'success'); setTimeout(() => loadDockerVolumes(), 1000); }
-    else showToast(`Error: ${res.stderr || res.stdout}`, 'error');
-  } catch (err) { showToast(`Error: ${err.message}`, 'error'); }
-};
-
-// ─── Docker Logs Modal ───
 window.openLogsModal = function(containerId, containerName) {
   currentLoggingContainerId = containerId;
   $('logs-modal-title').innerHTML = `📋 Logs: <span style="color:var(--accent);">${containerName}</span>`;
@@ -761,73 +966,7 @@ function closeLogsModal() {
   if (logRefreshInterval) { clearInterval(logRefreshInterval); logRefreshInterval = null; }
 }
 
-// ══════════════════════════════════════════════════════
-//  3. TAB: REDES & CONEXIONES
-// ══════════════════════════════════════════════════════
-async function refreshNetworkTab() {
-  await Promise.all([loadNetworkInterfaces(), loadNetworkConnections()]);
-}
-
-async function loadNetworkInterfaces() {
-  const container = $('network-interfaces-list');
-  try {
-    const data = await api('api/network/interfaces');
-    if (data.error || !Array.isArray(data)) {
-      container.innerHTML = `<p style="color:var(--danger)">Error: ${data.details || 'Respuesta inválida'}</p>`;
-      return;
-    }
-    container.innerHTML = data.map((iface) => {
-      const isUp = iface.flags.includes('UP');
-      const badge = isUp ? makeBadge('UP', 'status-online') : makeBadge('DOWN', 'status-offline');
-      const addresses = (iface.addr_info || []).map(a => `<span class="interface-ip-item">IP: ${a.local}/${a.prefixlen} (${a.family})</span>`).join('');
-      return `
-        <div class="interface-row">
-          <div class="interface-top">
-            <span class="interface-name">🔌 ${iface.ifname}</span>
-            ${badge}
-          </div>
-          <div style="font-size:0.75rem; color:var(--text-muted); margin-top:2px;">MTU: ${iface.mtu} | Type: ${iface.link_type}</div>
-          <div class="interface-ips">${addresses || '<span class="interface-ip-item" style="color:var(--text-muted)">Sin IP asignada</span>'}</div>
-        </div>`;
-    }).join('');
-  } catch (err) {
-    container.innerHTML = `<p style="color:var(--danger)">Error: ${err.message}</p>`;
-  }
-}
-
-async function loadNetworkConnections() {
-  const listEl = $('network-connections-list');
-  const stateFilter = $('connection-filter-state').value;
-  try {
-    const data = await api('api/network/connections');
-    if (data.length === 0) {
-      listEl.innerHTML = `<tr><td colspan="7" class="text-center text-muted">No se encontraron sockets.</td></tr>`;
-      return;
-    }
-    let filtered = data;
-    if (stateFilter !== 'ALL') filtered = data.filter(c => c.state.toUpperCase() === stateFilter);
-    listEl.innerHTML = filtered.map((c) => {
-      let stClass = 'status-unknown';
-      if (c.state === 'LISTEN') stClass = 'status-warning';
-      if (c.state === 'ESTAB') stClass = 'status-online';
-      return `
-        <tr>
-          <td><span style="font-weight:bold; color:var(--accent); font-size:0.75rem;">${c.protocol}</span></td>
-          <td><span class="status-badge ${stClass}" style="padding:2px 8px; font-size:0.7rem;">${c.state}</span></td>
-          <td class="mono">${c.local_ip || '*'}</td>
-          <td class="mono" style="font-weight:600; color:#fff;">${c.local_port}</td>
-          <td class="mono">${c.remote_ip || '*'}</td>
-          <td class="mono">${c.remote_port || '*'}</td>
-          <td class="mono" style="color:#a5b4fc; font-size:0.8rem;">${c.processes}</td>
-        </tr>`;
-    }).join('');
-    const query = $('connection-search').value.toLowerCase();
-    if (query) filterTableRows('network-connections-list', query);
-  } catch (err) {
-    listEl.innerHTML = `<tr><td colspan="7" class="text-center" style="color:var(--danger)">Error: ${err.message}</td></tr>`;
-  }
-}
-
+// ─── Ping Diagnostics ───
 async function handlePing() {
   const host = $('ping-host').value.trim();
   const term = $('ping-output');
@@ -848,90 +987,303 @@ async function handlePing() {
 }
 
 // ══════════════════════════════════════════════════════
-//  4. TAB: MONITOREO PRO
+//  RESUMEN DESCARGABLE
 // ══════════════════════════════════════════════════════
-async function refreshMonitoringTab() {
-  await Promise.all([loadResourceMetrics(), loadProcesses()]);
-}
+async function refreshSummaryTab() {
+  const el = $('summary-content');
+  el.innerHTML = '<p class="text-muted" style="text-align:center;padding:20px;">⏳ Cargando resumen completo del servidor...</p>';
 
-async function loadResourceMetrics() {
   try {
-    const [data, storageData] = await Promise.all([api('api/dashboard'), api('api/storage')]);
-    const srv = data.server;
+    const [dashboard, storage, interfaces, svcUsers, orthancCreds, recetasCreds, ekgCreds, vtCreds, orthancInspect, recetasInspect, ekgInspect] = await Promise.all([
+      api('api/dashboard').catch(() => null),
+      api('api/storage').catch(() => ({})),
+      api('api/network/interfaces').catch(() => []),
+      api('api/services/users').catch(() => []),
+      api('api/service-credentials/orthanc').catch(() => []),
+      api('api/service-credentials/recetas').catch(() => []),
+      api('api/service-credentials/ekg').catch(() => []),
+      api('api/service-credentials/videototem').catch(() => []),
+      api('api/services/inspect/orthanc').catch(() => null),
+      api('api/services/inspect/recetas_app').catch(() => null),
+      api('api/services/inspect/ekg_manager').catch(() => null),
+    ]);
 
-    const cpuPct = parseFloat((srv.cpu || '0%').replace('%', '')) || 0;
-    $('monitor-cpu-val').textContent = `${cpuPct.toFixed(1)}%`;
-    $('monitor-cpu-fill').style.width = `${cpuPct}%`;
+    const srv = dashboard ? dashboard.server : {};
+    const hostname = srv.hostname ? srv.hostname.trim() : 'N/A';
+    const cpu = srv.cpu || 'N/A';
+    const memory = srv.memory || 'N/A';
+    const uptime = (srv.uptime || '').replace(/^.*up\s+/, 'up ').trim() || 'N/A';
 
-    const ramStr = srv.memory || '';
-    const ramMatch = ramStr.match(/^([^\s]+)\s*\(([^)]+)%\)/);
-    if (ramMatch) {
-      $('monitor-ram-val').textContent = ramMatch[1];
-      const ramPct = parseFloat(ramMatch[2]) || 0;
-      $('monitor-ram-pct').textContent = `${ramPct.toFixed(1)}% en uso`;
-      $('monitor-ram-fill').style.width = `${ramPct}%`;
-    }
-
-    if (storageData.disk_usage) {
-      const lines = storageData.disk_usage.trim().split('\n');
-      let rootDiskPct = 0;
+    let diskRoot = 'N/A';
+    if (storage.disk_usage) {
+      const lines = storage.disk_usage.trim().split('\n');
       for (let i = 1; i < lines.length; i++) {
         const parts = lines[i].trim().split(/\s+/);
         if (parts.length >= 7 && parts[6] === '/') {
-          rootDiskPct = parseInt(parts[5], 10) || 0;
+          diskRoot = `${parts[4]} libre / ${parts[2]} total (${parts[5]} usado)`;
           break;
         }
       }
-      $('monitor-disk-val').textContent = `${rootDiskPct}%`;
-      const fillEl = $('monitor-disk-fill');
-      fillEl.style.width = `${rootDiskPct}%`;
-      fillEl.className = 'progress-fill' + (rootDiskPct >= 90 ? ' critical' : rootDiskPct >= 75 ? ' warn' : '');
     }
+
+    let eno1 = null, eno2 = null;
+    if (Array.isArray(interfaces)) {
+      interfaces.forEach(iface => {
+        if (iface.ifname === 'eno1') eno1 = iface;
+        if (iface.ifname === 'eno2') eno2 = iface;
+      });
+    }
+
+    function getIps(iface) {
+      if (!iface || !iface.addr_info) return 'Sin IP';
+      return iface.addr_info.map(a => `${a.local}/${a.prefixlen}`).join(', ') || 'Sin IP';
+    }
+
+    function renderCreds(creds) {
+      if (!creds || creds.length === 0) return '<span style="color:var(--text-muted);">—</span>';
+      return creds.map(c => `<div style="margin-bottom:2px;"><strong>${c.label}:</strong> <code>${c.username}</code> / <code>${c.password}</code></div>`).join('');
+    }
+
+    function renderSvcUsers(users, service) {
+      const filtered = users.filter(u => u.service === service);
+      if (filtered.length === 0) return '<span style="color:var(--text-muted);">Sin usuarios registrados</span>';
+      return filtered.map(u => `<code>${u.username}</code>`).join(', ');
+    }
+
+    function renderVolumes(inspect) {
+      if (!inspect || !inspect.mounts || inspect.mounts.length === 0) return '<span style="color:var(--text-muted);">Sin volúmenes</span>';
+      return inspect.mounts.map(m => {
+        const short = m.source.length > 40 ? m.source.substring(0, 37) + '...' : m.source;
+        const rw = m.rw ? 'RW' : 'RO';
+        return `<div style="margin-bottom:2px; font-size:0.8rem;"><code title="${m.source}">${short}</code> → <code>${m.destination}</code> <span style="color:var(--text-muted);">[${rw}]</span></div>`;
+      }).join('');
+    }
+
+    const now = new Date().toLocaleString('es-CR');
+
+    el.innerHTML = `
+      <style>
+        .summary-section { margin-top:24px; }
+        .summary-section-title { font-size:0.95rem; font-weight:700; color:#fff; margin-bottom:10px; padding-bottom:6px; border-bottom:2px solid var(--accent); display:inline-block; }
+        .summary-grid { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+        .summary-card { padding:14px; background:rgba(255,255,255,0.02); border:1px solid var(--border); border-radius:8px; }
+        .summary-card-title { font-weight:700; font-size:0.85rem; margin-bottom:8px; color:#fff; }
+        .summary-label { font-size:0.75rem; color:var(--text-muted); margin-bottom:2px; }
+        .summary-value { font-size:0.85rem; color:var(--text-main); }
+        @media (max-width:768px) { .summary-grid { grid-template-columns:1fr; } }
+      </style>
+
+      <div style="margin-bottom:20px; padding:16px; background:rgba(99,102,241,0.06); border:1px solid rgba(99,102,241,0.2); border-radius:10px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+          <div>
+            <div style="font-size:1.1rem; font-weight:700; color:#fff;">🖥️ Servidor: ${hostname}</div>
+            <div style="font-size:0.8rem; color:var(--text-muted); margin-top:4px;">Generado: ${now}</div>
+          </div>
+          <div style="font-size:0.78rem; color:var(--text-muted); text-align:right;">
+            Uptime: <span style="color:var(--text-main);">${uptime}</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="summary-section">
+        <div class="summary-section-title">📊 Estado Actual del Servidor</div>
+        <div class="summary-grid">
+          <div class="summary-card">
+            <div class="summary-card-title">💻 CPU</div>
+            <div style="font-size:1.5rem; font-weight:700; color:var(--accent);">${cpu}</div>
+          </div>
+          <div class="summary-card">
+            <div class="summary-card-title">🧠 Memoria RAM</div>
+            <div style="font-size:1.5rem; font-weight:700; color:var(--accent);">${memory}</div>
+          </div>
+          <div class="summary-card" style="grid-column:1/-1;">
+            <div class="summary-card-title">💾 Disco (RAÍZ /)</div>
+            <div style="font-size:0.95rem; font-weight:600; color:var(--text-main);">${diskRoot}</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="summary-section">
+        <div class="summary-section-title">🌐 Interfaces de Red</div>
+        <div class="summary-grid">
+          <div class="summary-card">
+            <div class="summary-card-title">🔌 ENO1 (Principal)</div>
+            <div class="summary-label">Direcciones IP:</div>
+            <div class="summary-value mono" style="font-size:0.85rem; font-weight:600; color:var(--accent);">${getIps(eno1)}</div>
+            <div class="summary-label" style="margin-top:6px;">MTU: ${eno1 ? eno1.mtu : 'N/A'} | Estado: ${eno1 && eno1.flags && eno1.flags.includes('UP') ? '✅ UP' : '❌ DOWN'}</div>
+          </div>
+          <div class="summary-card">
+            <div class="summary-card-title">🔌 ENO2 (Secundaria)</div>
+            <div class="summary-label">Direcciones IP:</div>
+            <div class="summary-value mono" style="font-size:0.85rem; font-weight:600; color:var(--accent);">${getIps(eno2)}</div>
+            <div class="summary-label" style="margin-top:6px;">MTU: ${eno2 ? eno2.mtu : 'N/A'} | Estado: ${eno2 && eno2.flags && eno2.flags.includes('UP') ? '✅ UP' : '❌ DOWN'}</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="summary-section">
+        <div class="summary-section-title">🔗 Servicios — IPs y Puertos</div>
+        <div class="table-responsive">
+          <table class="table-premium">
+            <thead>
+              <tr><th>Servicio</th><th>Red Interna</th><th>Red Externa</th><th>Estado</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td style="font-weight:600;">🩺 Orthanc DICOM</td>
+                <td class="mono" style="color:var(--accent); font-weight:600;">192.0.2.10:8042</td>
+                <td class="mono" style="color:#4ade80; font-weight:600;">192.0.2.10:8042</td>
+                <td>${serviceStatusBadge(orthancInspect ? orthancInspect.status : 'inactive')}</td>
+              </tr>
+              <tr>
+                <td style="font-weight:600;">🍽️ Recetas App</td>
+                <td class="mono" style="color:var(--accent); font-weight:600;">192.0.2.10:4001</td>
+                <td class="mono" style="color:#4ade80; font-weight:600;">192.0.2.10:4001</td>
+                <td>${serviceStatusBadge(recetasInspect ? recetasInspect.status : 'inactive')}</td>
+              </tr>
+              <tr>
+                <td style="font-weight:600;">💓 Electrocardiogramas</td>
+                <td class="mono" style="color:var(--accent); font-weight:600;">192.0.2.10:4000</td>
+                <td class="mono" style="color:#4ade80; font-weight:600;">192.0.2.10:2525</td>
+                <td>${serviceStatusBadge(ekgInspect ? ekgInspect.status : 'inactive')}</td>
+              </tr>
+              <tr>
+                <td style="font-weight:600;">📺 VideoTotem</td>
+                <td class="mono" style="color:var(--accent); font-weight:600;">192.0.2.10:7070</td>
+                <td class="mono" style="color:#4ade80; font-weight:600;">192.0.2.10:7070</td>
+                <td>${serviceStatusBadge(dashboard && dashboard.videoTotem && dashboard.videoTotem.running_services ? (dashboard.videoTotem.running_services.length > 0 ? 'active' : 'inactive') : 'unknown')}</td>
+              </tr>
+              <tr>
+                <td style="font-weight:600;">🔐 Server Manager</td>
+                <td class="mono" style="color:var(--accent); font-weight:600;">192.0.2.10:8082</td>
+                <td class="mono" style="color:#4ade80; font-weight:600;">192.0.2.10:8082</td>
+                <td>${makeBadge('Activo', 'status-online')}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="summary-section">
+        <div class="summary-section-title">💾 Volúmenes de Almacenamiento</div>
+        <div class="summary-grid">
+          <div class="summary-card">
+            <div class="summary-card-title">🩺 Orthanc</div>
+            ${renderVolumes(orthancInspect)}
+          </div>
+          <div class="summary-card">
+            <div class="summary-card-title">🍽️ Recetas</div>
+            ${renderVolumes(recetasInspect)}
+          </div>
+          <div class="summary-card">
+            <div class="summary-card-title">💓 Electrocardiogramas</div>
+            ${renderVolumes(ekgInspect)}
+          </div>
+          <div class="summary-card">
+            <div class="summary-card-title">📺 VideoTotem</div>
+            <div style="font-size:0.8rem; margin-bottom:2px;"><code>/home/admin/Desktop/MultiTotemVideo</code></div>
+            <div style="font-size:0.8rem; margin-bottom:2px;">Volumen DB: <code>db_data</code> (PostgreSQL)</div>
+            <div style="font-size:0.8rem;">Volumen Storage: <code>storage_data</code> (Supabase)</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="summary-section">
+        <div class="summary-section-title">👤 Usuarios y Credenciales de Servicios</div>
+        <div class="summary-grid">
+          <div class="summary-card">
+            <div class="summary-card-title">🩺 Orthanc</div>
+            <div class="summary-label">Credenciales de acceso:</div>
+            <div class="summary-value" style="font-size:0.82rem;">${renderCreds(orthancCreds)}</div>
+          </div>
+          <div class="summary-card">
+            <div class="summary-card-title">🍽️ Recetas</div>
+            <div class="summary-label">Usuarios de aplicación:</div>
+            <div class="summary-value" style="font-size:0.82rem;">${renderSvcUsers(svcUsers, 'recetas')}</div>
+            <div class="summary-label" style="margin-top:6px;">Credenciales:</div>
+            <div class="summary-value" style="font-size:0.82rem;">${renderCreds(recetasCreds)}</div>
+          </div>
+          <div class="summary-card">
+            <div class="summary-card-title">💓 Electrocardiogramas</div>
+            <div class="summary-label">Usuarios de aplicación:</div>
+            <div class="summary-value" style="font-size:0.82rem;">${renderSvcUsers(svcUsers, 'ekg')}</div>
+            <div class="summary-label" style="margin-top:6px;">Credenciales:</div>
+            <div class="summary-value" style="font-size:0.82rem;">${renderCreds(ekgCreds)}</div>
+          </div>
+          <div class="summary-card">
+            <div class="summary-card-title">📺 VideoTotem</div>
+            <div class="summary-label">Credenciales internas:</div>
+            <div class="summary-value" style="font-size:0.82rem;">${renderCreds(vtCreds)}</div>
+          </div>
+        </div>
+      </div>
+
+      <div style="margin-top:24px; padding:14px; background:rgba(255,255,255,0.02); border:1px solid var(--border); border-radius:8px;">
+        <div style="font-weight:600; margin-bottom:8px; color:#fff;">📌 Notas de acceso</div>
+        <ul style="font-size:0.82rem; color:var(--text-muted); padding-left:20px; line-height:1.8;">
+          <li><strong>Red interna:</strong> Accesible desde la red local (192.0.2.x)</li>
+          <li><strong>Red externa:</strong> Accesible desde fuera de la red local</li>
+          <li><strong>ECG:</strong> Puerto interno <code>4000</code>, acceso externo por <code>2525</code></li>
+          <li><strong>Server Manager:</strong> <code>http://192.0.2.10:8082</code></li>
+          <li><strong>Panel de administración:</strong> usuario del sistema Linux, misma contraseña</li>
+        </ul>
+      </div>
+    `;
   } catch (err) {
-    console.error('Error métricas:', err);
+    el.innerHTML = `<p class="text-muted" style="color:var(--danger);">Error al cargar resumen: ${err.message}</p>`;
   }
 }
 
-async function loadProcesses(silent = false) {
-  const listEl = $('process-list');
-  if (!silent && listEl.children.length <= 1) {
-    listEl.innerHTML = `<tr><td colspan="6" class="text-center text-muted">Cargando procesos...</td></tr>`;
-  }
-  try {
-    const data = await api('api/monitoring/processes');
-    if (data.length === 0) {
-      listEl.innerHTML = `<tr><td colspan="6" class="text-center text-muted">No se recuperaron procesos.</td></tr>`;
-      return;
-    }
-    listEl.innerHTML = data.map((p) => `
-      <tr>
-        <td class="mono">${p.pid}</td>
-        <td style="font-weight:500;">${p.user}</td>
-        <td class="mono" style="color:var(--warning); font-weight:600;">${p.cpu}%</td>
-        <td class="mono" style="color:var(--accent); font-weight:600;">${p.mem}%</td>
-        <td class="mono" style="font-size:0.8rem; color:#fff;" title="${p.command}">${p.command}</td>
-        <td class="text-right">
-          <button class="btn btn-danger btn-sm" onclick="killProcessTask('${p.pid}', '${p.command}')">💀 Kill</button>
-        </td>
-      </tr>`).join('');
-    const query = $('process-search').value.toLowerCase();
-    if (query) filterTableRows('process-list', query);
-  } catch (err) {
-    if (!silent) listEl.innerHTML = `<tr><td colspan="6" class="text-center" style="color:var(--danger)">Error: ${err.message}</td></tr>`;
-  }
-}
-
-window.killProcessTask = async function(pid, commandName) {
-  if (!await confirmModal('Finalizar Proceso', `¿Forzar detención (SIGKILL) del proceso PID ${pid} (${commandName})?`)) return;
-  showToast(`Enviando SIGKILL a PID ${pid}...`, 'info');
-  try {
-    const res = await api(`api/monitoring/processes/kill/${pid}`, 'POST');
-    if (res.exit_code === 0) { showToast(`Proceso ${pid} terminado`, 'success'); setTimeout(() => loadProcesses(), 1000); }
-    else showToast(`Error: ${res.stderr || res.stdout || 'Sin permisos'}`, 'error');
-  } catch (err) { showToast(`Error: ${err.message}`, 'error'); }
+window.printSummary = function() {
+  const content = $('summary-content').innerHTML;
+  const win = window.open('', '_blank', 'width=900,height=700');
+  win.document.write(`
+    <!DOCTYPE html>
+    <html lang="es">
+    <head>
+      <meta charset="UTF-8"/>
+      <title>Resumen de Servicios — Server Manager</title>
+      <style>
+        * { margin:0; padding:0; box-sizing:border-box; }
+        body { font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; padding:30px; color:#1a1a2e; background:#fff; font-size:0.85rem; }
+        h1 { font-size:1.3rem; margin-bottom:4px; color:#1a1a2e; }
+        .subtitle { font-size:0.8rem; color:#666; margin-bottom:20px; }
+        table { width:100%; border-collapse:collapse; margin-top:8px; }
+        th { background:#f1f5f9; padding:8px 10px; text-align:left; font-size:0.75rem; text-transform:uppercase; letter-spacing:0.5px; color:#475569; border-bottom:2px solid #e2e8f0; }
+        td { padding:8px 10px; border-bottom:1px solid #e2e8f0; font-size:0.82rem; }
+        code { background:#f1f5f9; padding:1px 4px; border-radius:3px; font-size:0.78rem; color:#334155; }
+        .summary-section { margin-top:18px; page-break-inside:avoid; }
+        .summary-section-title { font-size:0.9rem; font-weight:700; color:#1a1a2e; margin-bottom:8px; padding-bottom:4px; border-bottom:2px solid #6366f1; display:inline-block; }
+        .summary-grid { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+        .summary-card { padding:10px 12px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; }
+        .summary-card-title { font-weight:700; font-size:0.82rem; margin-bottom:6px; color:#1e293b; }
+        .summary-label { font-size:0.72rem; color:#64748b; margin-bottom:1px; }
+        .summary-value { font-size:0.82rem; color:#1e293b; }
+        .badge-online { color:#16a34a; font-weight:700; }
+        .badge-offline { color:#dc2626; font-weight:700; }
+        .notes { margin-top:16px; padding:10px 12px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; font-size:0.78rem; color:#475569; }
+        .notes ul { padding-left:18px; line-height:1.7; }
+        .footer { margin-top:20px; text-align:center; font-size:0.7rem; color:#94a3b8; border-top:1px solid #e2e8f0; padding-top:10px; }
+        @media print { body { padding:15px; font-size:0.8rem; } .summary-grid { gap:8px; } }
+      </style>
+    </head>
+    <body>
+      <h1>🖥️ Resumen de Servicios del Servidor</h1>
+      <div class="subtitle">Server Manager — Referencia completa de acceso y configuración</div>
+      ${content.replace(/class="status-badge status-online"/g, 'class="badge-online"')
+               .replace(/class="status-badge status-offline"/g, 'class="badge-offline"')
+               .replace(/class="status-badge status-warning"/g, 'style="color:#d97706;font-weight:700"')
+               .replace(/class="status-badge status-unknown"/g, 'style="color:#94a3b8"')
+               .replace(/<span class="dot"><\/span>/g, '')}
+      <div class="footer">Generado desde Server Manager — ${new Date().toLocaleString('es-CR')}</div>
+    </body>
+    </html>
+  `);
+  win.document.close();
+  setTimeout(() => win.print(), 500);
 };
 
-// ══════════════════════════════════════════════════════
+
 //  5. TAB: GESTIÓN DE USUARIOS
 // ══════════════════════════════════════════════════════
 let systemUsersCache = [];
@@ -974,6 +1326,7 @@ async function loadUsers() {
   } catch (err) {
     listEl.innerHTML = `<tr><td colspan="7" class="text-center" style="color:var(--danger)">Error: ${err.message}</td></tr>`;
   }
+  await loadServiceUsers();
 }
 
 async function loadSystemUsersForModal() {
@@ -1077,6 +1430,127 @@ window.toggleUserActive = async function(id, currentActive) {
     showToast(`Error: ${err.message}`, 'error');
   }
 };
+
+// ══════════════════════════════════════════════════════
+//  5b. SERVICE USERS (EKG / Recetas)
+// ══════════════════════════════════════════════════════
+async function loadServiceUsers() {
+  const tbody = $('service-users-list');
+  try {
+    const users = await api('api/services/users');
+    if (!users || users.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="4" class="text-center text-muted">No hay usuarios de servicios registrados.</td></tr>';
+      return;
+    }
+    const serviceLabels = { recetas: '💊 Recetas', ekg: '💓 ECG' };
+    tbody.innerHTML = users.map(u => {
+      const svcLabel = serviceLabels[u.service] || u.service;
+      const created = u.created_at ? new Date(u.created_at + 'Z').toLocaleDateString('es-CR') : '—';
+      return `<tr>
+        <td>${svcLabel}</td>
+        <td class="mono" style="font-weight:600;">${u.username}</td>
+        <td style="font-size:0.78rem; color:var(--text-muted);">${created}</td>
+        <td class="text-right">
+          <div style="display:inline-flex; gap:5px;">
+            <button class="btn btn-secondary btn-sm" onclick="openServiceUserModal('${u.service}', '${u.username}')">✏️ Editar</button>
+            <button class="btn btn-danger btn-sm" onclick="deleteServiceUser('${u.service}', '${u.username}')">🗑</button>
+          </div>
+        </td>
+      </tr>`;
+    }).join('');
+  } catch (err) {
+    tbody.innerHTML = `<tr><td colspan="4" class="text-center" style="color:var(--danger)">Error: ${err.message}</td></tr>`;
+  }
+}
+
+window.openServiceUserModal = function(service, username) {
+  $('su-action').value = 'edit';
+  $('su-orig-service').value = service || '';
+  $('su-orig-username').value = username || '';
+  $('su-service').value = service || 'recetas';
+  $('su-username').value = username || '';
+  $('su-password').value = '';
+  $('su-password-label').textContent = 'Nueva contraseña (dejar vacío para no cambiar)';
+  $('su-username').disabled = !!username;
+  $('su-service').disabled = !!username;
+  $('su-service-field').style.display = username ? 'none' : '';
+  $('service-user-modal-title').textContent = username ? '✏️ Editar Contraseña de Servicio' : '➕ Nuevo Usuario de Servicio';
+  $('service-user-modal-msg').textContent = '';
+  $('service-user-modal').classList.remove('hidden');
+};
+
+function openNewServiceUserModal() {
+  $('su-action').value = 'create';
+  $('su-orig-service').value = '';
+  $('su-orig-username').value = '';
+  $('su-service').value = 'recetas';
+  $('su-username').value = '';
+  $('su-password').value = '';
+  $('su-password-label').textContent = 'Contraseña';
+  $('su-username').disabled = false;
+  $('su-service').disabled = false;
+  $('su-service-field').style.display = '';
+  $('service-user-modal-title').textContent = '➕ Nuevo Usuario de Servicio';
+  $('service-user-modal-msg').textContent = '';
+  $('service-user-modal').classList.remove('hidden');
+}
+
+async function saveServiceUser() {
+  const action = $('su-action').value;
+  const service = $('su-service').value;
+  const username = $('su-username').value.trim();
+  const password = $('su-password').value;
+  const msgEl = $('service-user-modal-msg');
+  msgEl.textContent = '';
+
+  if (!username) { msgEl.textContent = 'El nombre de usuario es obligatorio.'; return; }
+  if (action === 'create' && !password) { msgEl.textContent = 'La contraseña es obligatoria para nuevos usuarios.'; return; }
+
+  try {
+    if (action === 'edit') {
+      const origService = $('su-orig-service').value;
+      const origUsername = $('su-orig-username').value;
+      if (password) {
+        await api(`api/services/users/${origService}/${origUsername}`, 'PUT', { password });
+        showToast('Contraseña actualizada', 'success');
+      } else {
+        showToast('Sin cambios', 'info');
+      }
+    } else {
+      await api('api/services/users', 'POST', { service, username, password });
+      showToast('Usuario creado', 'success');
+    }
+    $('service-user-modal').classList.add('hidden');
+    await loadServiceUsers();
+  } catch (err) {
+    msgEl.textContent = err.message || 'Error al guardar';
+  }
+}
+
+window.deleteServiceUser = async function(service, username) {
+  if (!confirm(`¿Eliminar usuario "${username}" de ${service}?`)) return;
+  try {
+    await api(`api/services/users/${service}/${username}`, 'DELETE');
+    showToast('Usuario eliminado', 'success');
+    await loadServiceUsers();
+  } catch (err) {
+    showToast(`Error: ${err.message}`, 'error');
+  }
+};
+
+function initServiceUserListeners() {
+  const btnNew = $('btn-new-service-user');
+  if (btnNew) btnNew.addEventListener('click', openNewServiceUserModal);
+  const btnSave = $('service-user-modal-save');
+  if (btnSave) btnSave.addEventListener('click', saveServiceUser);
+  const btnCancel = $('service-user-modal-cancel');
+  if (btnCancel) btnCancel.addEventListener('click', () => $('service-user-modal').classList.add('hidden'));
+}
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', initServiceUserListeners);
+} else {
+  initServiceUserListeners();
+}
 
 // ══════════════════════════════════════════════════════
 //  6. TAB: LOGS DE ACTIVIDAD

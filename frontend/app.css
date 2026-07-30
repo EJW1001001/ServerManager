@@ -1472,3 +1472,21 @@ body {
   opacity: 1;
 }
 
+/* ─── Password Field Toggle Button ─── */
+.toggle-password-btn {
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  padding: 2px 4px;
+  font-size: 0.85rem;
+  opacity: 0.6;
+  transition: opacity 0.2s ease;
+}
+.toggle-password-btn:hover {
+  opacity: 1;
+}
+
+.password-field:focus {
+  outline: none;
+}
+

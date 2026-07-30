@@ -6,6 +6,7 @@
   <meta name="description" content="Panel de gestión del servidor — Docker, servicios, usuarios y monitoreo." />
   <title>Server Manager — Panel de Control</title>
   <link rel="stylesheet" href="static/app.css" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 </head>
 <body>
   <div class="app-layout">
@@ -30,6 +31,10 @@
           <span class="nav-icon">🍽️</span>
           <span class="nav-label">Servicio Recetas</span>
         </button>
+        <button class="nav-item" data-target="tab-ekg" id="nav-btn-ekg">
+          <span class="nav-icon">💓</span>
+          <span class="nav-label">Servicio Electrocardiogramas</span>
+        </button>
         <button class="nav-item" data-target="tab-videototem" id="nav-btn-videototem">
           <span class="nav-icon">📺</span>
           <span class="nav-label">Servicio VideoTotem</span>
@@ -41,6 +46,10 @@
         <button class="nav-item" data-target="tab-logs" id="nav-btn-logs">
           <span class="nav-icon">📋</span>
           <span class="nav-label">Logs de Actividad</span>
+        </button>
+        <button class="nav-item" data-target="tab-resumen-descargable" id="nav-btn-resumen-descargable">
+          <span class="nav-icon">📄</span>
+          <span class="nav-label">Descargar Resumen</span>
         </button>
       </nav>
 
@@ -101,6 +110,21 @@
         <div id="tab-resumen" class="tab-pane active hidden-auth">
           <div class="dashboard-grid">
             
+            <!-- Card: Estadísticas en Tiempo Real -->
+            <article class="card" style="grid-column: 1 / -1;">
+              <div class="card-title"><span class="icon">📊</span> Estadísticas en Tiempo Real</div>
+              <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-top: 10px;">
+                <div>
+                  <h4 style="text-align:center; margin-bottom: 5px;">CPU (%)</h4>
+                  <canvas id="cpuChart" height="100"></canvas>
+                </div>
+                <div>
+                  <h4 style="text-align:center; margin-bottom: 5px;">RAM (%)</h4>
+                  <canvas id="ramChart" height="100"></canvas>
+                </div>
+              </div>
+            </article>
+
             <!-- Card: Estado del Servidor -->
             <article class="card" id="card-server-info">
               <div class="card-title"><span class="icon">📡</span> Estado del servidor</div>
@@ -193,6 +217,19 @@
               </div>
             </article>
 
+            <!-- Card: Gestor Git -->
+            <article class="card" style="grid-column: 1 / -1;">
+              <div class="card-title"><span class="icon">🗂️</span> Gestor de Aplicaciones (Git)</div>
+              <div class="table-responsive" style="margin-top: 10px;">
+                <table class="table-premium table-compact">
+                  <thead><tr><th>Repositorio</th><th>Ruta Local</th><th class="text-right">Acciones</th></tr></thead>
+                  <tbody id="git-repos-list">
+                    <tr><td colspan="3" class="text-center text-muted">Cargando repositorios...</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </article>
+
           </div>
         </div>
 
@@ -269,11 +306,14 @@
                 </div>
                 <div id="recetas-badge-tab"></div>
               </div>
-              <div class="service-actions" style="margin-top: 20px;">
+              <div class="service-actions" style="margin-top: 20px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">
                 <button class="btn btn-success" id="btn-recetas-start" onclick="runContainerAction('recetas_app', 'start')">▶ Iniciar</button>
                 <button class="btn btn-warning" id="btn-recetas-restart" onclick="runContainerAction('recetas_app', 'restart')">🔄 Reiniciar</button>
                 <button class="btn btn-danger" id="btn-recetas-stop" onclick="runContainerAction('recetas_app', 'stop')">⏹ Detener</button>
                 <button class="btn btn-secondary" onclick="openLogsModal('recetas_app', 'Recetas')">📋 Logs</button>
+                <div style="width: 1px; height: 32px; background: rgba(255,255,255,0.1); margin: 0 4px;"></div>
+                <button class="btn btn-secondary" onclick="gitAction('Recetas', 'pull', this)">⬇️ Pull Code</button>
+                <button class="btn btn-primary" onclick="gitAction('Recetas', 'push', this)">⬆️ Push Code</button>
               </div>
             </article>
 
@@ -308,6 +348,65 @@
           </div>
         </div>
 
+        <!-- ═══════ Tab: Servicio Electrocardiogramas ═══════ -->
+        <div id="tab-ekg" class="tab-pane hidden hidden-auth">
+          <div class="dashboard-grid">
+            
+            <!-- Card: Control y Estado -->
+            <article class="card">
+              <div class="card-title"><span class="icon">💓</span> Servicio Electrocardiogramas (ECG)</div>
+              <div class="service-item" style="margin-top: 10px;">
+                <div class="service-info">
+                  <div class="service-icon" style="background:#ffdcd1;">💓</div>
+                  <div>
+                    <div class="service-name" style="font-size: 1.1rem;">EKG Manager</div>
+                    <div class="service-detail">Gestión y revisión de Electrocardiogramas</div>
+                  </div>
+                </div>
+                <div id="ekg-badge-tab"></div>
+              </div>
+              <div class="service-actions" style="margin-top: 20px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">
+                <button class="btn btn-success" id="btn-ekg-start" onclick="runContainerAction('ekg_manager', 'start')">▶ Iniciar</button>
+                <button class="btn btn-warning" id="btn-ekg-restart" onclick="runContainerAction('ekg_manager', 'restart')">🔄 Reiniciar</button>
+                <button class="btn btn-danger" id="btn-ekg-stop" onclick="runContainerAction('ekg_manager', 'stop')">⏹ Detener</button>
+                <button class="btn btn-secondary" onclick="openLogsModal('ekg_manager', 'EKG Manager')">📋 Logs</button>
+                <div style="width: 1px; height: 32px; background: rgba(255,255,255,0.1); margin: 0 4px;"></div>
+                <button class="btn btn-secondary" onclick="gitAction('ServerElectrocardiogramas', 'pull', this)">⬇️ Pull Code</button>
+                <button class="btn btn-primary" onclick="gitAction('ServerElectrocardiogramas', 'push', this)">⬆️ Push Code</button>
+              </div>
+            </article>
+
+            <!-- Card: Información técnica Docker -->
+            <article class="card" id="inspect-ekg">
+              <div class="card-title"><span class="icon">🐳</span> Detalles de Red y Docker</div>
+              <div class="inspect-container-info">
+                <p class="text-muted" style="text-align:center;padding:20px;">Cargando detalles de Docker...</p>
+              </div>
+            </article>
+
+            <!-- Card: Gestor de Credenciales -->
+            <article class="card">
+              <div class="table-header-tools">
+                <h3>🔑 Credenciales de Acceso</h3>
+                <button class="btn btn-primary btn-sm" onclick="openCredModal('ekg')">+ Nueva Credencial</button>
+              </div>
+              <div class="table-responsive" style="margin-top: 12px;">
+                <table class="table-premium table-compact">
+                  <thead>
+                    <tr>
+                      <th>Descripción</th><th>Usuario</th><th>Contraseña</th><th>Notas</th><th class="text-right">Acciones</th>
+                    </tr>
+                  </thead>
+                  <tbody id="creds-list-ekg">
+                    <tr><td colspan="5" class="text-center text-muted">Cargando credenciales...</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </article>
+
+          </div>
+        </div>
+
         <!-- ═══════ Tab: Servicio VideoTotem ═══════ -->
         <div id="tab-videototem" class="tab-pane hidden hidden-auth">
           <div class="dashboard-grid">
@@ -325,10 +424,13 @@
                 </div>
                 <div id="videototem-badge-tab"></div>
               </div>
-              <div class="service-actions" style="margin-top: 20px;">
+              <div class="service-actions" style="margin-top: 20px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">
                 <button class="btn btn-success" id="btn-videototem-start" onclick="handleServiceActionDirect('videototem', 'start')">▶ Iniciar Todo</button>
                 <button class="btn btn-warning" id="btn-videototem-restart" onclick="handleServiceActionDirect('videototem', 'restart')">🔄 Reiniciar</button>
                 <button class="btn btn-danger" id="btn-videototem-stop" onclick="handleServiceActionDirect('videototem', 'stop')">⏹ Detener Todo</button>
+                <div style="width: 1px; height: 32px; background: rgba(255,255,255,0.1); margin: 0 4px;"></div>
+                <button class="btn btn-secondary" onclick="gitAction('MultiTotemVideo', 'pull', this)">⬇️ Pull Code</button>
+                <button class="btn btn-primary" onclick="gitAction('MultiTotemVideo', 'push', this)">⬆️ Push Code</button>
               </div>
             </article>
 
@@ -350,13 +452,13 @@
               <div class="card-title"><span class="icon">🌐</span> Mapeos de Puertos y Almacenamiento</div>
               <div class="inspect-container-info">
                 <table class="health-table" style="font-size:0.82rem;">
-                  <tr><td>Puerto Frontend Web (Nginx)</td><td><strong>7070 (Host)</strong> ➜ 80 (Contenedor)</td></tr>
-                  <tr><td>Puerto API Supabase (Kong)</td><td><strong>8000 (Host)</strong> ➜ 8000 (Contenedor)</td></tr>
-                  <tr><td>Puerto Studio Panel (Dashboard)</td><td><strong>3001 (Host)</strong> ➜ 3000 (Contenedor)</td></tr>
-                  <tr><td>Puerto PostgreSQL DB</td><td><strong>5432 (Host)</strong> ➜ 5432 (Contenedor)</td></tr>
-                  <tr><td>Volumen Base de Datos (db_data)</td><td>Almacenamiento persistente PostgreSQL</td></tr>
-                  <tr><td>Volumen de Videos (storage_data)</td><td>Almacenamiento local para Supabase Storage</td></tr>
-                  <tr><td>Ruta local de Nginx</td><td>/home/admin/Desktop/MultiTotemVideo</td></tr>
+                  <tr><td>Puerto Frontend Web (Nginx)</td><td><strong>7070 (Host)</strong> ➜ 80 (Contenedor)</td><td><a href="http://192.0.2.10:7070" target="_blank" style="color:var(--accent);">Abrir ➜</a></td></tr>
+                  <tr><td>Puerto API Supabase (Kong)</td><td><strong>8000 (Host)</strong> ➜ 8000 (Contenedor)</td><td><a href="http://192.0.2.10:8000" target="_blank" style="color:var(--accent);">Abrir ➜</a></td></tr>
+                  <tr><td>Puerto Studio Panel (Dashboard)</td><td><strong>3001 (Host)</strong> ➜ 3000 (Contenedor)</td><td><a href="http://192.0.2.10:3001" target="_blank" style="color:var(--accent);">Abrir ➜</a></td></tr>
+                  <tr><td>Puerto PostgreSQL DB</td><td><strong>5432 (Host)</strong> ➜ 5432 (Contenedor)</td><td></td></tr>
+                  <tr><td>Volumen Base de Datos (db_data)</td><td>Almacenamiento persistente PostgreSQL</td><td></td></tr>
+                  <tr><td>Volumen de Videos (storage_data)</td><td>Almacenamiento local para Supabase Storage</td><td></td></tr>
+                  <tr><td>Ruta local de Nginx</td><td>/home/admin/Desktop/MultiTotemVideo</td><td></td></tr>
                 </table>
               </div>
             </article>
@@ -389,7 +491,7 @@
           <div class="card">
             <div class="table-header-tools">
               <div>
-                <h3>👥 Gestión de Usuarios</h3>
+                <h3>👥 Gestión de Usuarios del Panel</h3>
                 <p class="note">Administra las cuentas de acceso al panel de control.</p>
               </div>
               <button class="btn btn-primary btn-sm" id="btn-new-user">+ Nuevo Usuario</button>
@@ -407,6 +509,48 @@
                   <tr><td colspan="7" class="text-center text-muted">Cargando usuarios...</td></tr>
                 </tbody>
               </table>
+            </div>
+          </div>
+
+          <!-- Card: Usuarios de Aplicaciones (Recetas y ECG) -->
+          <div class="card" style="margin-top:20px;">
+            <div class="table-header-tools">
+              <div>
+                <h3>👥 Usuarios de Aplicaciones (Recetas y ECG)</h3>
+                <p class="note">Administra las cuentas de usuario locales de los sistemas Recetas y Electrocardiograma.</p>
+              </div>
+              <button class="btn btn-primary btn-sm" id="btn-new-service-user">+ Nuevo Usuario de Servicio</button>
+            </div>
+
+            <div class="table-responsive" style="margin-top:16px;">
+              <table class="table-premium">
+                <thead>
+                  <tr>
+                    <th>Servicio</th><th>Usuario</th><th>Fecha Creación</th><th class="text-right">Acciones</th>
+                  </tr>
+                </thead>
+                <tbody id="service-users-list">
+                  <tr><td colspan="4" class="text-center text-muted">Cargando usuarios de servicios...</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- ═══════ Tab: Descargar Resumen ═══════ -->
+        <div id="tab-resumen-descargable" class="tab-pane hidden hidden-auth">
+          <div class="card">
+            <div class="table-header-tools">
+              <div>
+                <h3>📄 Resumen de Servicios del Servidor</h3>
+                <p class="note">Referencia rápida de servicios, IPs y puertos de acceso.</p>
+              </div>
+              <div style="display:flex; gap:8px;">
+                <button class="btn btn-primary btn-sm" id="btn-print-summary">🖨️ Imprimir / Guardar PDF</button>
+              </div>
+            </div>
+            <div id="summary-content" style="margin-top:16px;">
+              <p class="text-muted">Cargando resumen...</p>
             </div>
           </div>
         </div>
@@ -536,6 +680,42 @@
       <div class="modal-actions" style="margin-top:20px;">
         <button class="btn btn-secondary" id="service-cred-modal-cancel">Cancelar</button>
         <button class="btn btn-primary" id="service-cred-modal-save">Guardar</button>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- ═══════ Service User Form Modal ═══════ -->
+  <div class="modal-overlay hidden" id="service-user-modal">
+    <div class="modal-box" style="max-width:480px;">
+      <h3 id="service-user-modal-title">➕ Nuevo Usuario de Servicio</h3>
+      
+      <input type="hidden" id="su-action" value="create" />
+      <input type="hidden" id="su-orig-username" />
+      <input type="hidden" id="su-orig-service" />
+
+      <div class="field" style="margin-top:16px;" id="su-service-field">
+        <label for="su-service">Servicio</label>
+        <select id="su-service" class="table-search" style="width:100%; padding:8px 12px; background:var(--bg-card); color:var(--text-main); border:1px solid var(--border); border-radius:4px; height:36px; cursor:pointer;">
+          <option value="recetas">💊 Recetas</option>
+          <option value="ekg">💓 Electrocardiograma</option>
+        </select>
+      </div>
+
+      <div class="field" style="margin-top:12px;">
+        <label for="su-username">Nombre de usuario</label>
+        <input type="text" id="su-username" class="table-search" placeholder="Ej. medico1, enfermera" style="width:100%; padding:8px 12px; background:var(--bg-card); color:var(--text-main); border:1px solid var(--border); border-radius:4px;" />
+      </div>
+
+      <div class="field" style="margin-top:12px;">
+        <label for="su-password" id="su-password-label">Contraseña</label>
+        <input type="text" id="su-password" class="table-search" placeholder="Contraseña de acceso" style="width:100%; padding:8px 12px; background:var(--bg-card); color:var(--text-main); border:1px solid var(--border); border-radius:4px;" />
+      </div>
+
+      <div id="service-user-modal-msg" style="color:var(--danger); font-size:0.82rem; margin-top:8px;"></div>
+      <div class="modal-actions" style="margin-top:20px;">
+        <button class="btn btn-secondary" id="service-user-modal-cancel">Cancelar</button>
+        <button class="btn btn-primary" id="service-user-modal-save">Guardar</button>
       </div>
     </div>
   </div>

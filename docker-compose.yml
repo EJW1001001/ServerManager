@@ -8,6 +8,8 @@ services:
       - .env
     volumes:
       - ./data:/app/data
+      - /home/admin/Desktop/Recetas/database.db:/app/data/recetas.db
+      - /home/admin/Desktop/ServerElectrocardiogramas/db/ekg.db:/app/data/ekg.db
     restart: unless-stopped
 
   
