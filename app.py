@@ -12,6 +12,8 @@ from fastapi import status as http_status
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from jose import JWTError, jwt
+from apscheduler.schedulers.background import BackgroundScheduler
+from apscheduler.triggers.cron import CronTrigger
 
 from cli_runner import run_local_command as run_remote_command
 from database import (
@@ -21,6 +23,36 @@ from database import (
 
 # Initialize database
 init_db()
+
+scheduler = BackgroundScheduler()
+scheduler.start()
+
+def execute_schedule_action(container_name: str, action: str):
+    run_remote_command(f"docker {action} {container_name}")
+    log_activity('scheduler', f'DOCKER_{action.upper()}', f"Auto-scheduled action for {container_name}", "127.0.0.1")
+
+def reload_schedules():
+    scheduler.remove_all_jobs()
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT id, container_name, action, cron_expression FROM container_schedules")
+    schedules = cursor.fetchall()
+    conn.close()
+    
+    for sched in schedules:
+        try:
+            trigger = CronTrigger.from_crontab(sched['cron_expression'])
+            scheduler.add_job(
+                execute_schedule_action,
+                trigger=trigger,
+                args=[sched['container_name'], sched['action']],
+                id=str(sched['id']),
+                replace_existing=True
+            )
+        except Exception as e:
+            print(f"Error parsing cron {sched['cron_expression']}: {e}")
+
+reload_schedules()
 
 app = FastAPI(title='Server Manager', docs_url='/docs', redoc_url=None)
 app.mount('/static', StaticFiles(directory='frontend'), name='static')
@@ -1243,6 +1275,55 @@ def delete_service_user(service: str, username: str, user: dict = Depends(get_cu
         raise HTTPException(status_code=500, detail=str(e))
         
     return {"success": True, "message": "Usuario eliminado correctamente"}
+
+
+# ══════════════════════════════════════════════════════
+#  Scheduling API
+# ══════════════════════════════════════════════════════
+
+class ScheduleCreate(BaseModel):
+    container_name: str
+    action: str
+    cron_expression: str
+
+@app.get('/api/schedules/{container_name}')
+def get_schedules(container_name: str, user: dict = Depends(get_current_user)):
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT * FROM container_schedules WHERE container_name = ? ORDER BY created_at DESC", (container_name,))
+    schedules = [dict(row) for row in cursor.fetchall()]
+    conn.close()
+    return schedules
+
+@app.post('/api/schedules')
+def create_schedule(data: ScheduleCreate, user: dict = Depends(get_current_user)):
+    if data.action not in ['start', 'stop']:
+        raise HTTPException(status_code=400, detail="Action must be start or stop")
+    
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute(
+        "INSERT INTO container_schedules (container_name, action, cron_expression) VALUES (?, ?, ?)",
+        (data.container_name, data.action, data.cron_expression)
+    )
+    conn.commit()
+    conn.close()
+    
+    reload_schedules()
+    log_activity(user.get('username', '?'), 'SCHEDULE_CREATED', f"{data.action} {data.container_name} at {data.cron_expression}")
+    return {"status": "success"}
+
+@app.delete('/api/schedules/{schedule_id}')
+def delete_schedule(schedule_id: int, user: dict = Depends(get_current_user)):
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute("DELETE FROM container_schedules WHERE id = ?", (schedule_id,))
+    conn.commit()
+    conn.close()
+    
+    reload_schedules()
+    log_activity(user.get('username', '?'), 'SCHEDULE_DELETED', f"ID: {schedule_id}")
+    return {"status": "success"}
 
 
 @app.exception_handler(HTTPException)

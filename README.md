@@ -48,7 +48,16 @@ El panel se expone en el puerto **8082**: `http://localhost:8082`
 
 ## Servicios gestionados
 
-- **Orthanc** — Servidor DICOM (via systemctl)
+- **Orthanc** — Servidor DICOM (via docker container)
+- **Servicio Recetas** — Gestión y recetas médicas (via docker container, control de base de datos de usuarios unificada)
+- **Electrocardiogramas** — Registro e historial clínico (via docker container, control de base de datos de usuarios unificada)
 - **VideoTotem** — Carrusel de videos (via docker compose)
-- **Almacenamiento** — Monitoreo de discos
-- **Reinicio remoto** — Reinicio seguro del servidor
+
+## Características principales
+
+1. **Métricas en Tiempo Real**: Gráficos dinámicos integrados en el dashboard (actualizados cada 3 segundos) para monitorear el consumo de CPU y RAM de la máquina host.
+2. **Actualizador Git Integrado (1-Click Update)**: Botones para descargar actualizaciones (`git pull`) y subir modificaciones (`git push` automático con commits autogenerados) directamente desde la sección de cada servicio.
+3. **Programación Automática (Schedules)**: Motor interno (`APScheduler`) en segundo plano que permite configurar horarios de encendido (`docker start`) y apagado (`docker stop`) automático para los servicios en días laborables, fines de semana o diariamente.
+4. **Base de Datos Centralizada de Usuarios**: Autenticación centralizada para administrar las credenciales médicas y del sistema unificadamente.
+5. **Monitoreo de Almacenamiento**: Estado y almacenamiento libre/usado de los discos del sistema.
+6. **Reinicio Seguro**: Sistema para reiniciar el host de manera segura mediante la API.

@@ -28,7 +28,7 @@
           <span class="nav-label">Servicio Orthanc</span>
         </button>
         <button class="nav-item" data-target="tab-recetas" id="nav-btn-recetas">
-          <span class="nav-icon">🍽️</span>
+          <span class="nav-icon">🏷️</span>
           <span class="nav-label">Servicio Recetas</span>
         </button>
         <button class="nav-item" data-target="tab-ekg" id="nav-btn-ekg">
@@ -250,11 +250,26 @@
                 </div>
                 <div id="orthanc-badge-tab"></div>
               </div>
-              <div class="service-actions" style="margin-top: 20px;">
-                <button class="btn btn-success" id="btn-orthanc-start" onclick="runContainerAction('orthanc', 'start')">▶ Iniciar</button>
-                <button class="btn btn-warning" id="btn-orthanc-restart" onclick="runContainerAction('orthanc', 'restart')">🔄 Reiniciar</button>
-                <button class="btn btn-danger" id="btn-orthanc-stop" onclick="runContainerAction('orthanc', 'stop')">⏹ Detener</button>
-                <button class="btn btn-secondary" onclick="openLogsModal('orthanc', 'Orthanc')">📋 Logs</button>
+              <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; margin-top: 20px;">
+                <!-- Control Panel -->
+                <div class="card" style="padding: 16px; background: rgba(0,0,0,0.2);">
+                  <h4 style="margin-top:0; font-size: 0.95rem; color: #a0aabf; margin-bottom: 12px;">Control Principal</h4>
+                  <div style="display: flex; flex-wrap: wrap; gap: 8px;">
+                    <button class="btn btn-success" id="btn-orthanc-start" onclick="runContainerAction('orthanc', 'start')">▶ Iniciar</button>
+                    <button class="btn btn-warning" id="btn-orthanc-restart" onclick="runContainerAction('orthanc', 'restart')">🔄 Reiniciar</button>
+                    <button class="btn btn-danger" id="btn-orthanc-stop" onclick="runContainerAction('orthanc', 'stop')">⏹ Detener</button>
+                    <button class="btn btn-secondary" onclick="openLogsModal('orthanc', 'Orthanc')">📋 Logs</button>
+                  </div>
+                </div>
+
+                <!-- Automation Panel -->
+                <div class="card" style="padding: 16px; background: rgba(0,0,0,0.2);">
+                  <h4 style="margin-top:0; font-size: 0.95rem; color: #a0aabf; margin-bottom: 12px;">Automatización</h4>
+                  <div style="display: flex; flex-wrap: wrap; gap: 8px;">
+                    <button class="btn btn-secondary" onclick="openScheduleModal('orthanc')">⏱️ Programar Horarios</button>
+                  </div>
+                  <div id="inline-schedules-orthanc" style="margin-top: 12px; font-size: 0.85rem;"></div>
+                </div>
               </div>
             </article>
 
@@ -295,10 +310,10 @@
             
             <!-- Card: Control y Estado -->
             <article class="card">
-              <div class="card-title"><span class="icon">🍽️</span> Servicio Recetas</div>
+              <div class="card-title"><span class="icon">🏷️</span> Servicio Recetas</div>
               <div class="service-item" style="margin-top: 10px;">
                 <div class="service-info">
-                  <div class="service-icon" style="background:#e8d5b7;">🍽️</div>
+                  <div class="service-icon" style="background:#e8d5b7;">🏷️</div>
                   <div>
                     <div class="service-name" style="font-size: 1.1rem;">Recetas App</div>
                     <div class="service-detail">Gestión y visualización de recetas</div>
@@ -306,14 +321,35 @@
                 </div>
                 <div id="recetas-badge-tab"></div>
               </div>
-              <div class="service-actions" style="margin-top: 20px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">
-                <button class="btn btn-success" id="btn-recetas-start" onclick="runContainerAction('recetas_app', 'start')">▶ Iniciar</button>
-                <button class="btn btn-warning" id="btn-recetas-restart" onclick="runContainerAction('recetas_app', 'restart')">🔄 Reiniciar</button>
-                <button class="btn btn-danger" id="btn-recetas-stop" onclick="runContainerAction('recetas_app', 'stop')">⏹ Detener</button>
-                <button class="btn btn-secondary" onclick="openLogsModal('recetas_app', 'Recetas')">📋 Logs</button>
-                <div style="width: 1px; height: 32px; background: rgba(255,255,255,0.1); margin: 0 4px;"></div>
-                <button class="btn btn-secondary" onclick="gitAction('Recetas', 'pull', this)">⬇️ Pull Code</button>
-                <button class="btn btn-primary" onclick="gitAction('Recetas', 'push', this)">⬆️ Push Code</button>
+              <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; margin-top: 20px;">
+                <!-- Control Panel -->
+                <div class="card" style="padding: 16px; background: rgba(0,0,0,0.2);">
+                  <h4 style="margin-top:0; font-size: 0.95rem; color: #a0aabf; margin-bottom: 12px;">Control Principal</h4>
+                  <div style="display: flex; flex-wrap: wrap; gap: 8px;">
+                    <button class="btn btn-success" id="btn-recetas-start" onclick="runContainerAction('recetas_app', 'start')">▶ Iniciar</button>
+                    <button class="btn btn-warning" id="btn-recetas-restart" onclick="runContainerAction('recetas_app', 'restart')">🔄 Reiniciar</button>
+                    <button class="btn btn-danger" id="btn-recetas-stop" onclick="runContainerAction('recetas_app', 'stop')">⏹ Detener</button>
+                    <button class="btn btn-secondary" onclick="openLogsModal('recetas_app', 'Recetas')">📋 Logs</button>
+                  </div>
+                </div>
+
+                <!-- Git Panel -->
+                <div class="card" style="padding: 16px; background: rgba(0,0,0,0.2);">
+                  <h4 style="margin-top:0; font-size: 0.95rem; color: #a0aabf; margin-bottom: 12px;">Gestión de Código (Git)</h4>
+                  <div style="display: flex; flex-wrap: wrap; gap: 8px;">
+                    <button class="btn btn-secondary" onclick="gitAction('Recetas', 'pull', this)">⬇️ Descargar Actualizaciones (Pull)</button>
+                    <button class="btn btn-primary" onclick="gitAction('Recetas', 'push', this)">⬆️ Subir Cambios (Push)</button>
+                  </div>
+                </div>
+
+                <!-- Automation Panel -->
+                <div class="card" style="padding: 16px; background: rgba(0,0,0,0.2);">
+                  <h4 style="margin-top:0; font-size: 0.95rem; color: #a0aabf; margin-bottom: 12px;">Automatización</h4>
+                  <div style="display: flex; flex-wrap: wrap; gap: 8px;">
+                    <button class="btn btn-secondary" onclick="openScheduleModal('recetas_app')">⏱️ Programar Horarios</button>
+                  </div>
+                  <div id="inline-schedules-recetas_app" style="margin-top: 12px; font-size: 0.85rem;"></div>
+                </div>
               </div>
             </article>
 
@@ -365,14 +401,35 @@
                 </div>
                 <div id="ekg-badge-tab"></div>
               </div>
-              <div class="service-actions" style="margin-top: 20px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">
-                <button class="btn btn-success" id="btn-ekg-start" onclick="runContainerAction('ekg_manager', 'start')">▶ Iniciar</button>
-                <button class="btn btn-warning" id="btn-ekg-restart" onclick="runContainerAction('ekg_manager', 'restart')">🔄 Reiniciar</button>
-                <button class="btn btn-danger" id="btn-ekg-stop" onclick="runContainerAction('ekg_manager', 'stop')">⏹ Detener</button>
-                <button class="btn btn-secondary" onclick="openLogsModal('ekg_manager', 'EKG Manager')">📋 Logs</button>
-                <div style="width: 1px; height: 32px; background: rgba(255,255,255,0.1); margin: 0 4px;"></div>
-                <button class="btn btn-secondary" onclick="gitAction('ServerElectrocardiogramas', 'pull', this)">⬇️ Pull Code</button>
-                <button class="btn btn-primary" onclick="gitAction('ServerElectrocardiogramas', 'push', this)">⬆️ Push Code</button>
+              <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; margin-top: 20px;">
+                <!-- Control Panel -->
+                <div class="card" style="padding: 16px; background: rgba(0,0,0,0.2);">
+                  <h4 style="margin-top:0; font-size: 0.95rem; color: #a0aabf; margin-bottom: 12px;">Control Principal</h4>
+                  <div style="display: flex; flex-wrap: wrap; gap: 8px;">
+                    <button class="btn btn-success" id="btn-ekg-start" onclick="runContainerAction('ekg_manager', 'start')">▶ Iniciar</button>
+                    <button class="btn btn-warning" id="btn-ekg-restart" onclick="runContainerAction('ekg_manager', 'restart')">🔄 Reiniciar</button>
+                    <button class="btn btn-danger" id="btn-ekg-stop" onclick="runContainerAction('ekg_manager', 'stop')">⏹ Detener</button>
+                    <button class="btn btn-secondary" onclick="openLogsModal('ekg_manager', 'EKG Manager')">📋 Logs</button>
+                  </div>
+                </div>
+
+                <!-- Git Panel -->
+                <div class="card" style="padding: 16px; background: rgba(0,0,0,0.2);">
+                  <h4 style="margin-top:0; font-size: 0.95rem; color: #a0aabf; margin-bottom: 12px;">Gestión de Código (Git)</h4>
+                  <div style="display: flex; flex-wrap: wrap; gap: 8px;">
+                    <button class="btn btn-secondary" onclick="gitAction('ServerElectrocardiogramas', 'pull', this)">⬇️ Descargar Actualizaciones (Pull)</button>
+                    <button class="btn btn-primary" onclick="gitAction('ServerElectrocardiogramas', 'push', this)">⬆️ Subir Cambios (Push)</button>
+                  </div>
+                </div>
+
+                <!-- Automation Panel -->
+                <div class="card" style="padding: 16px; background: rgba(0,0,0,0.2);">
+                  <h4 style="margin-top:0; font-size: 0.95rem; color: #a0aabf; margin-bottom: 12px;">Automatización</h4>
+                  <div style="display: flex; flex-wrap: wrap; gap: 8px;">
+                    <button class="btn btn-secondary" onclick="openScheduleModal('ekg_manager')">⏱️ Programar Horarios</button>
+                  </div>
+                  <div id="inline-schedules-ekg_manager" style="margin-top: 12px; font-size: 0.85rem;"></div>
+                </div>
               </div>
             </article>
 
@@ -424,13 +481,34 @@
                 </div>
                 <div id="videototem-badge-tab"></div>
               </div>
-              <div class="service-actions" style="margin-top: 20px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">
-                <button class="btn btn-success" id="btn-videototem-start" onclick="handleServiceActionDirect('videototem', 'start')">▶ Iniciar Todo</button>
-                <button class="btn btn-warning" id="btn-videototem-restart" onclick="handleServiceActionDirect('videototem', 'restart')">🔄 Reiniciar</button>
-                <button class="btn btn-danger" id="btn-videototem-stop" onclick="handleServiceActionDirect('videototem', 'stop')">⏹ Detener Todo</button>
-                <div style="width: 1px; height: 32px; background: rgba(255,255,255,0.1); margin: 0 4px;"></div>
-                <button class="btn btn-secondary" onclick="gitAction('MultiTotemVideo', 'pull', this)">⬇️ Pull Code</button>
-                <button class="btn btn-primary" onclick="gitAction('MultiTotemVideo', 'push', this)">⬆️ Push Code</button>
+              <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; margin-top: 20px;">
+                <!-- Control Panel -->
+                <div class="card" style="padding: 16px; background: rgba(0,0,0,0.2);">
+                  <h4 style="margin-top:0; font-size: 0.95rem; color: #a0aabf; margin-bottom: 12px;">Control Principal</h4>
+                  <div style="display: flex; flex-wrap: wrap; gap: 8px;">
+                    <button class="btn btn-success" id="btn-videototem-start" onclick="handleServiceActionDirect('videototem', 'start')">▶ Iniciar Todo</button>
+                    <button class="btn btn-warning" id="btn-videototem-restart" onclick="handleServiceActionDirect('videototem', 'restart')">🔄 Reiniciar Todo</button>
+                    <button class="btn btn-danger" id="btn-videototem-stop" onclick="handleServiceActionDirect('videototem', 'stop')">⏹ Detener Todo</button>
+                  </div>
+                </div>
+
+                <!-- Git Panel -->
+                <div class="card" style="padding: 16px; background: rgba(0,0,0,0.2);">
+                  <h4 style="margin-top:0; font-size: 0.95rem; color: #a0aabf; margin-bottom: 12px;">Gestión de Código (Git)</h4>
+                  <div style="display: flex; flex-wrap: wrap; gap: 8px;">
+                    <button class="btn btn-secondary" onclick="gitAction('MultiTotemVideo', 'pull', this)">⬇️ Descargar Actualizaciones (Pull)</button>
+                    <button class="btn btn-primary" onclick="gitAction('MultiTotemVideo', 'push', this)">⬆️ Subir Cambios (Push)</button>
+                  </div>
+                </div>
+
+                <!-- Automation Panel -->
+                <div class="card" style="padding: 16px; background: rgba(0,0,0,0.2);">
+                  <h4 style="margin-top:0; font-size: 0.95rem; color: #a0aabf; margin-bottom: 12px;">Automatización</h4>
+                  <div style="display: flex; flex-wrap: wrap; gap: 8px;">
+                    <button class="btn btn-secondary" onclick="openScheduleModal('videototem')">⏱️ Programar Horarios</button>
+                  </div>
+                  <div id="inline-schedules-videototem" style="margin-top: 12px; font-size: 0.85rem;"></div>
+                </div>
               </div>
             </article>
 
@@ -716,6 +794,58 @@
       <div class="modal-actions" style="margin-top:20px;">
         <button class="btn btn-secondary" id="service-user-modal-cancel">Cancelar</button>
         <button class="btn btn-primary" id="service-user-modal-save">Guardar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══════ Schedule Modal ═══════ -->
+  <div class="modal-overlay hidden" id="schedule-modal">
+    <div class="modal-box" style="max-width:550px;">
+      <h3>⏱️ Programar Horario Automático</h3>
+      <p class="note">Configura cuándo encender o apagar este contenedor automáticamente.</p>
+      
+      <input type="hidden" id="sched-container" />
+
+      <div class="table-responsive" style="margin-top: 16px;">
+        <table class="table-premium table-compact">
+          <thead>
+            <tr>
+              <th>Acción</th><th>Horario Programado</th><th class="text-right">Quitar</th>
+            </tr>
+          </thead>
+          <tbody id="schedules-list">
+            <tr><td colspan="3" class="text-center text-muted">Cargando...</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h4 style="margin-top: 20px; font-size: 0.95rem; color: #fff;">Agregar Nueva Regla</h4>
+      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px;">
+        <div class="field">
+          <label>Acción</label>
+          <select id="sched-action" class="table-search" style="width:100%; padding:8px; height: 36px;">
+            <option value="stop">⏹ Detener / Apagar</option>
+            <option value="start">▶ Iniciar / Encender</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Hora de Ejecución (24h)</label>
+          <input type="time" id="sched-time" class="table-search" style="width:100%; padding:8px; height: 36px;" required />
+        </div>
+      </div>
+      <div class="field" style="margin-top: 12px;">
+        <label>Días de la semana</label>
+        <select id="sched-days" class="table-search" style="width:100%; padding:8px; height: 36px;">
+          <option value="*">Todos los días (Lunes a Domingo)</option>
+          <option value="1-5">Días laborables (Lunes a Viernes)</option>
+          <option value="6,0">Fines de semana (Sábado y Domingo)</option>
+        </select>
+      </div>
+
+      <div id="schedule-modal-msg" style="color:var(--danger); font-size:0.82rem; margin-top:8px;"></div>
+      <div class="modal-actions" style="margin-top:20px;">
+        <button class="btn btn-secondary" id="schedule-modal-close">Cerrar</button>
+        <button class="btn btn-primary" id="schedule-modal-save">Guardar Regla</button>
       </div>
     </div>
   </div>

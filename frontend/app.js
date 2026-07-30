@@ -135,6 +135,7 @@ async function initialize() {
       startAutoRefresh();
       initCharts();
       loadGitRepos();
+      loadAllInlineSchedules();
     } else {
       sidebar.classList.add('hidden');
     }
@@ -176,6 +177,11 @@ async function initialize() {
     $('user-modal-cancel').addEventListener('click', closeUserModal);
     $('user-modal-save').addEventListener('click', saveUser);
     $('user-modal').addEventListener('click', (e) => { if (e.target === $('user-modal')) closeUserModal(); });
+
+    // Schedule modal
+    $('schedule-modal-close').addEventListener('click', () => $('schedule-modal').classList.add('hidden'));
+    $('schedule-modal-save').addEventListener('click', saveSchedule);
+    $('schedule-modal').addEventListener('click', (e) => { if (e.target === $('schedule-modal')) $('schedule-modal').classList.add('hidden'); });
 
     // Logs tab
     $('btn-refresh-logs').addEventListener('click', loadActivityLogs);
@@ -229,6 +235,7 @@ async function handleLogin() {
     startAutoRefresh();
     initCharts();
     loadGitRepos();
+    loadAllInlineSchedules();
   } catch (err) {
     loginMessage.textContent = err.message;
     loginMessage.classList.add('visible');
@@ -404,6 +411,123 @@ window.gitAction = async function(repoName, action, btn) {
     showToast(`Error al ejecutar ${action}: ${e.message}`, 'error');
   } finally {
     setButtonLoading(btn, false);
+  }
+};
+
+window.openScheduleModal = async function(containerName) {
+  $('sched-container').value = containerName;
+  $('schedule-modal-msg').textContent = '';
+  $('schedule-modal').classList.remove('hidden');
+  await loadSchedules();
+};
+
+function humanizeCron(cronStr) {
+  const parts = cronStr.split(' ');
+  if (parts.length !== 5) return cronStr;
+  const min = parts[0].padStart(2, '0');
+  const hour = parts[1].padStart(2, '0');
+  const days = parts[4];
+  let daysText = 'Todos los días';
+  if (days === '1-5') daysText = 'Días laborables (Lun-Vie)';
+  if (days === '6,0' || days === '6,7') daysText = 'Fines de semana (Sab-Dom)';
+  return `A las ${hour}:${min} <br><small style="color:var(--text-muted)">${daysText}</small>`;
+}
+
+function loadAllInlineSchedules() {
+  const containers = ['orthanc', 'recetas_app', 'ekg_manager', 'videototem'];
+  containers.forEach(c => loadInlineSchedules(c));
+}
+
+async function loadInlineSchedules(containerName) {
+  const el = $(`inline-schedules-${containerName}`);
+  if (!el) return;
+  try {
+    const schedules = await api(`api/schedules/${containerName}`);
+    if (schedules.length === 0) {
+      el.innerHTML = '<span style="color:var(--text-muted)">Sin horarios programados.</span>';
+      return;
+    }
+    el.innerHTML = '<ul style="margin: 0; padding-left: 20px; color: var(--text-main);">' + schedules.map(s => {
+      const actionBadge = s.action === 'start' ? '<span style="color:#66bb6a">▶ Iniciar</span>' : '<span style="color:#ef5350">⏹ Detener</span>';
+      return `<li style="margin-bottom:4px;">${actionBadge} - ${humanizeCron(s.cron_expression).replace('<br>', ' ')}</li>`;
+    }).join('') + '</ul>';
+  } catch (e) {
+    el.innerHTML = `<span style="color:var(--danger)">Error: ${e.message}</span>`;
+  }
+}
+
+async function loadSchedules() {
+  const containerName = $('sched-container').value;
+  const tbody = $('schedules-list');
+  tbody.innerHTML = '<tr><td colspan="3" class="text-center text-muted">Cargando...</td></tr>';
+  try {
+    const schedules = await api(`api/schedules/${containerName}`);
+    if (schedules.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="3" class="text-center text-muted">No hay horarios programados.</td></tr>';
+      return;
+    }
+    tbody.innerHTML = schedules.map(s => {
+      const actionBadge = s.action === 'start' ? '<span class="badge badge-ok">▶ Iniciar</span>' : '<span class="badge badge-critical">⏹ Detener</span>';
+      return `
+        <tr>
+          <td>${actionBadge}</td>
+          <td>${humanizeCron(s.cron_expression)}</td>
+          <td class="text-right">
+            <button class="btn btn-danger btn-sm" onclick="deleteSchedule(${s.id})">🗑️</button>
+          </td>
+        </tr>
+      `;
+    }).join('');
+  } catch (e) {
+    tbody.innerHTML = `<tr><td colspan="3" class="text-center" style="color:var(--danger)">Error: ${e.message}</td></tr>`;
+  }
+}
+
+async function saveSchedule() {
+  const containerName = $('sched-container').value;
+  const action = $('sched-action').value;
+  const time = $('sched-time').value;
+  const days = $('sched-days').value;
+  const msg = $('schedule-modal-msg');
+
+  if (!time) {
+    msg.textContent = 'Por favor selecciona la hora de ejecución.';
+    return;
+  }
+
+  // Convert time "HH:MM" + days to cron expression: "MM HH * * DAYS"
+  const [hour, minute] = time.split(':');
+  const cronExpression = `${parseInt(minute)} ${parseInt(hour)} * * ${days}`;
+
+  setButtonLoading($('schedule-modal-save'), true);
+  msg.textContent = '';
+  try {
+    await api('api/schedules', 'POST', {
+      container_name: containerName,
+      action: action,
+      cron_expression: cronExpression
+    });
+    showToast('Horario programado con éxito', 'success');
+    $('sched-time').value = '';
+    await loadSchedules();
+    loadInlineSchedules(containerName);
+  } catch (e) {
+    msg.textContent = `Error: ${e.message}`;
+  } finally {
+    setButtonLoading($('schedule-modal-save'), false);
+  }
+}
+
+window.deleteSchedule = async function(id) {
+  if (!await confirmModal('Eliminar Horario', '¿Estás seguro de que deseas eliminar este horario programado?')) return;
+  try {
+    await api(`api/schedules/${id}`, 'DELETE');
+    showToast('Horario eliminado', 'success');
+    await loadSchedules();
+    const containerName = $('sched-container').value;
+    loadInlineSchedules(containerName);
+  } catch (e) {
+    showToast(`Error al eliminar: ${e.message}`, 'error');
   }
 };
 

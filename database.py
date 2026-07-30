@@ -88,6 +88,17 @@ def init_db():
             default_creds
         )
 
+    # Container schedules table
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS container_schedules (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            container_name TEXT NOT NULL,
+            action TEXT NOT NULL,
+            cron_expression TEXT NOT NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+    ''')
+
     conn.commit()
     conn.close()
 
