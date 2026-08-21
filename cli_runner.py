@@ -1,7 +1,7 @@
 import os
 import paramiko
 
-def run_local_command(command: str):
+def run_local_command(command: str, timeout: int = 60):
     """Execute a command remotely via SSH on the host machine.
     
     This function acts as the bridge to run commands on the target remote
@@ -26,7 +26,7 @@ def run_local_command(command: str):
 
     # Check if we need to run with sudo
     needs_sudo = False
-    SUDO_COMMANDS = {'systemctl', 'journalctl', 'smartctl', 'ss', 'kill', 'shutdown', 'reboot'}
+    SUDO_COMMANDS = {'systemctl', 'journalctl', 'smartctl', 'ss', 'kill', 'shutdown', 'reboot', 'apt'}
     if ssh_user != 'root' and cmd_base in SUDO_COMMANDS:
         needs_sudo = True
         # Ensure we don't double prefix if the command already has sudo
@@ -43,7 +43,7 @@ def run_local_command(command: str):
             password=ssh_password,
             timeout=15
         )
-        stdin, stdout, stderr = ssh.exec_command(command_str, timeout=60)
+        stdin, stdout, stderr = ssh.exec_command(command_str, timeout=timeout)
         
         if needs_sudo and sudo_password:
             stdin.write(f"{sudo_password}\n")

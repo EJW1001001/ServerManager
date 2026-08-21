@@ -136,6 +136,7 @@ async function initialize() {
       initCharts();
       loadGitRepos();
       loadAllInlineSchedules();
+      initUpdatesModule();
     } else {
       sidebar.classList.add('hidden');
     }
@@ -289,6 +290,7 @@ function getSubtitleForTab(tabId) {
     'tab-usuarios': 'Gestión de cuentas de acceso al panel de control',
     'tab-logs': 'Historial de cambios y acciones realizadas en el sistema',
     'tab-resumen-descargable': 'Resumen imprimible de servicios, IPs y puertos de acceso',
+    'tab-actualizaciones': 'Gestión de actualizaciones del sistema (APT), Docker y aplicaciones (Git)',
   };
   return map[tabId] || 'Supervisión y gestión del servidor';
 }
@@ -312,6 +314,7 @@ async function refreshActiveTab(silent = false) {
     else if (activeTab === 'tab-usuarios') await loadUsers();
     else if (activeTab === 'tab-logs') await loadActivityLogs();
     else if (activeTab === 'tab-resumen-descargable') await refreshSummaryTab();
+    else if (activeTab === 'tab-actualizaciones') await loadUpdates();
     const now = new Date().toLocaleTimeString('es-CR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
     lastUpdate.textContent = `Actualizado: ${now}`;
   } catch (err) {
@@ -413,6 +416,152 @@ window.gitAction = async function(repoName, action, btn) {
     setButtonLoading(btn, false);
   }
 };
+
+// ══════════════════════════════════════════════════════
+//  UPDATES MANAGER
+// ══════════════════════════════════════════════════════
+
+function initUpdatesModule() {
+  const checkBtn = $('btn-os-check');
+  const upgradeBtn = $('btn-os-upgrade');
+  const cleanBtn = $('btn-os-clean');
+  const dockerPullBtn = $('btn-docker-pull');
+  const dockerRefreshBtn = $('btn-docker-refresh');
+
+  if (checkBtn) checkBtn.addEventListener('click', () => runOsUpdate('check'));
+  if (upgradeBtn) upgradeBtn.addEventListener('click', () => {
+    if (!confirm('¿Estás seguro de actualizar el sistema (apt upgrade)? Esta acción puede tardar varios minutos.')) return;
+    runOsUpdate('upgrade');
+  });
+  if (cleanBtn) cleanBtn.addEventListener('click', () => {
+    if (!confirm('¿Ejecutar limpieza de paquetes (apt autoremove/autoclean)?')) return;
+    runOsUpdate('clean');
+  });
+  if (dockerPullBtn) dockerPullBtn.addEventListener('click', () => {
+    if (!confirm('¿Descargar imágenes nuevas y recrear contenedores de Docker?')) return;
+    runDockerUpdate();
+  });
+  if (dockerRefreshBtn) dockerRefreshBtn.addEventListener('click', loadDockerImages);
+}
+
+async function loadUpdates() {
+  await Promise.all([loadDockerImages(), loadUpdatesGitRepos()]);
+}
+
+async function loadDockerImages() {
+  const tbody = $('docker-images-list');
+  if (!tbody) return;
+  try {
+    const data = await api('api/updates/status');
+    const images = data.docker_images || [];
+    if (images.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="3" class="text-center text-muted">No hay imágenes Docker.</td></tr>';
+      return;
+    }
+    tbody.innerHTML = images.map(im => `
+      <tr>
+        <td class="mono">${im.Repository || '-'}</td>
+        <td class="mono">${im.Tag || '-'}</td>
+        <td>${im.Size || '-'}</td>
+      </tr>
+    `).join('');
+  } catch (e) {
+    tbody.innerHTML = `<tr><td colspan="3" class="text-center" style="color:var(--danger)">Error: ${e.message}</td></tr>`;
+  }
+}
+
+async function loadUpdatesGitRepos() {
+  const tbody = $('updates-git-repos-list');
+  if (!tbody) return;
+  try {
+    const data = await api('api/updates/status');
+    const repos = data.git_repos || [];
+    if (repos.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="3" class="text-center text-muted">No se encontraron repositorios Git.</td></tr>';
+      return;
+    }
+    tbody.innerHTML = repos.map(r => `
+      <tr>
+        <td style="font-weight:bold; color:#fff;">${r.name}</td>
+        <td class="mono" style="font-size:0.8rem;">${r.path}</td>
+        <td class="text-right">
+          <button class="btn btn-secondary btn-sm" onclick="gitAction('${r.name}', 'pull', this)">⬇️ Pull</button>
+          <button class="btn btn-primary btn-sm" onclick="gitAction('${r.name}', 'push', this)">⬆️ Push</button>
+        </td>
+      </tr>
+    `).join('');
+  } catch (e) {
+    tbody.innerHTML = `<tr><td colspan="3" class="text-center" style="color:var(--danger)">Error: ${e.message}</td></tr>`;
+  }
+}
+
+async function runOsUpdate(action) {
+  const btnMap = { check: 'btn-os-check', upgrade: 'btn-os-upgrade', clean: 'btn-os-clean' };
+  const btn = $(btnMap[action]);
+  const badge = $('os-badge');
+  const out = $('os-output');
+  const list = $('os-packages-list');
+  if (btn) setButtonLoading(btn, true);
+  if (badge) badge.textContent = '';
+  if (out) out.textContent = 'Ejecutando, por favor espera...';
+  try {
+    const res = await api(`api/updates/os/${action}`, 'POST');
+    if (out) out.textContent = (res.stdout || '') + (res.stderr ? '\n' + res.stderr : '');
+    if (res.exit_code !== 0) {
+      showToast(`Error en ${action}: código ${res.exit_code}`, 'error');
+    } else {
+      showToast(`${action} completado`, 'success');
+    }
+    if (action === 'check') {
+      const pkgs = res.packages || [];
+      if (badge) {
+        badge.textContent = pkgs.length > 0 ? `${pkgs.length} pendientes` : 'Al día';
+        badge.className = 'badge ' + (pkgs.length > 0 ? 'badge-warning' : 'badge-success');
+      }
+      if (list) {
+        if (pkgs.length === 0) {
+          list.innerHTML = '<tr><td class="text-center text-muted">El sistema está al día.</td></tr>';
+        } else {
+          list.innerHTML = pkgs.map(p => `<tr><td class="mono" style="font-size:0.82rem;">${p}</td></tr>`).join('');
+        }
+      }
+    }
+  } catch (e) {
+    if (out) out.textContent = `Error: ${e.message}`;
+    showToast(`Error en ${action}: ${e.message}`, 'error');
+  } finally {
+    if (btn) setButtonLoading(btn, false);
+  }
+}
+
+async function runDockerUpdate() {
+  const btn = $('btn-docker-pull');
+  const out = $('docker-output');
+  if (btn) setButtonLoading(btn, true);
+  if (out) out.textContent = 'Descargando imágenes y recreando contenedores, por favor espera...';
+  try {
+    const res = await api('api/updates/docker/pull', 'POST');
+    const lines = [];
+    (res.results || []).forEach(r => {
+      lines.push(`=== ${r.service} (${r.type}) ===`);
+      if (r.error) { lines.push('ERROR: ' + r.error); return; }
+      if (r.pull_stdout) lines.push(r.pull_stdout);
+      if (r.pull_stderr) lines.push(r.pull_stderr);
+      if (r.up_stdout) lines.push(r.up_stdout);
+      if (r.up_stderr) lines.push(r.up_stderr);
+      if (r.restart_stdout) lines.push(r.restart_stdout);
+      if (r.restart_stderr) lines.push(r.restart_stderr);
+    });
+    if (out) out.textContent = lines.join('\n');
+    showToast('Actualización Docker completada', 'success');
+    await loadDockerImages();
+  } catch (e) {
+    if (out) out.textContent = `Error: ${e.message}`;
+    showToast(`Error en Docker update: ${e.message}`, 'error');
+  } finally {
+    if (btn) setButtonLoading(btn, false);
+  }
+}
 
 window.openScheduleModal = async function(containerName) {
   $('sched-container').value = containerName;

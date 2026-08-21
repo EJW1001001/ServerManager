@@ -51,6 +51,10 @@
           <span class="nav-icon">📄</span>
           <span class="nav-label">Descargar Resumen</span>
         </button>
+        <button class="nav-item" data-target="tab-actualizaciones" id="nav-btn-actualizaciones">
+          <span class="nav-icon">🔄</span>
+          <span class="nav-label">Actualizaciones</span>
+        </button>
       </nav>
 
       <div class="sidebar-footer">
@@ -630,6 +634,69 @@
             <div id="summary-content" style="margin-top:16px;">
               <p class="text-muted">Cargando resumen...</p>
             </div>
+          </div>
+        </div>
+
+        <!-- ═══════ Tab: Actualizaciones ═══════ -->
+        <div id="tab-actualizaciones" class="tab-pane hidden hidden-auth">
+          <div class="dashboard-grid">
+
+            <!-- Card: Actualizaciones del Sistema (apt) -->
+            <article class="card" style="grid-column: 1 / -1;">
+              <div class="card-title"><span class="icon">🐧</span> Actualizaciones del Sistema (APT)</div>
+              <div style="display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px;">
+                <button class="btn btn-secondary" id="btn-os-check">🔍 Verificar actualizaciones</button>
+                <button class="btn btn-primary" id="btn-os-upgrade">⬆️ Actualizar sistema</button>
+                <button class="btn btn-warning" id="btn-os-clean">🧹 Limpiar (autoremove/clean)</button>
+                <span id="os-badge" class="badge" style="margin-left:auto; align-self:center;"></span>
+              </div>
+              <div class="table-responsive" style="margin-top: 14px;">
+                <table class="table-premium table-compact">
+                  <thead><tr><th>Paquetes con actualización disponible</th></tr></thead>
+                  <tbody id="os-packages-list">
+                    <tr><td class="text-center text-muted">Presiona "Verificar actualizaciones" para consultar el sistema.</td></tr>
+                  </tbody>
+                </table>
+              </div>
+              <div class="terminal-header" style="margin-top:14px;">
+                <span class="term-dot red"></span><span class="term-dot yellow"></span><span class="term-dot green"></span>
+                <span class="terminal-title">apt_output.log</span>
+              </div>
+              <pre id="os-output" class="terminal-box-style" style="margin-top:6px;">Sin salida.</pre>
+            </article>
+
+            <!-- Card: Actualizaciones Docker -->
+            <article class="card" style="grid-column: 1 / -1;">
+              <div class="card-title"><span class="icon">🐳</span> Actualizaciones de Docker</div>
+              <p class="note">Descarga las imágenes más recientes y recrea los contenedores de los servicios.</p>
+              <div style="display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px;">
+                <button class="btn btn-primary" id="btn-docker-pull">⬇️ Actualizar imágenes y recrear contenedores</button>
+                <button class="btn btn-secondary btn-sm" id="btn-docker-refresh">🔄 Refrescar imágenes</button>
+              </div>
+              <div class="table-responsive" style="margin-top: 14px;">
+                <table class="table-premium table-compact">
+                  <thead><tr><th>Repositorio</th><th>Tag</th><th>Tamaño</th></tr></thead>
+                  <tbody id="docker-images-list">
+                    <tr><td colspan="3" class="text-center text-muted">Cargando imágenes...</td></tr>
+                  </tbody>
+                </table>
+              </div>
+              <pre id="docker-output" class="terminal-box-style" style="margin-top:10px;">Sin salida.</pre>
+            </article>
+
+            <!-- Card: Actualizaciones Git de Aplicaciones -->
+            <article class="card" style="grid-column: 1 / -1;">
+              <div class="card-title"><span class="icon">🗂️</span> Actualizaciones de Aplicaciones (Git)</div>
+              <div class="table-responsive" style="margin-top: 10px;">
+                <table class="table-premium table-compact">
+                  <thead><tr><th>Repositorio</th><th>Ruta Local</th><th class="text-right">Acciones</th></tr></thead>
+                  <tbody id="updates-git-repos-list">
+                    <tr><td colspan="3" class="text-center text-muted">Cargando repositorios...</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </article>
+
           </div>
         </div>
 

@@ -737,6 +737,133 @@ def kill_process(pid: str, request: Request, user: dict = Depends(get_current_us
 
 
 # ══════════════════════════════════════════════════════
+#  Server Updates Management API
+# ══════════════════════════════════════════════════════
+
+SERVICE_COMPOSE = {
+    'videototem': '/home/admin/Desktop/MultiTotemVideo',
+}
+STANDALONE_CONTAINERS = {
+    'orthanc': 'orthanc',
+    'recetas': 'recetas_app',
+    'ekg': 'ekg_manager',
+}
+
+
+@app.get('/api/updates/status')
+def updates_status(user: dict = Depends(get_current_user)):
+    # Docker images currently present on the host
+    images = []
+    imgs = run_remote_command(
+        "docker images --format '{\"ID\":\"{{.ID}}\",\"Repository\":\"{{.Repository}}\",\"Tag\":\"{{.Tag}}\",\"Size\":\"{{.Size}}\"}'"
+    )
+    for line in imgs['stdout'].splitlines():
+        if line.strip():
+            try:
+                images.append(json.loads(line))
+            except Exception:
+                pass
+
+    # Git repos
+    git = run_remote_command("find /home/admin/Desktop -maxdepth 2 -name '.git' -type d")
+    repos = []
+    for line in git['stdout'].splitlines():
+        if line.strip():
+            path = line.replace('/.git', '')
+            repos.append({'name': path.split('/')[-1], 'path': path})
+
+    return {'docker_images': images, 'git_repos': repos}
+
+
+@app.post('/api/updates/os/check')
+def os_check_updates(request: Request, user: dict = Depends(get_current_user)):
+    res = run_remote_command("apt update -qq 2>&1 && apt list --upgradable 2>/dev/null", timeout=180)
+    packages = []
+    if res['stdout']:
+        for line in res['stdout'].splitlines():
+            if '[upgradable]' in line:
+                # Format: name/stable version arch [upgradable from: old]
+                parts = line.split()
+                name = parts[0].split('/')[0] if parts else line
+                packages.append(line.strip())
+
+    log_activity(user.get('username', '?'), 'OS_UPDATE_CHECK', f'available={len(packages)}', request.client.host if request.client else None)
+    return {
+        'exit_code': res['exit_code'],
+        'available_count': len(packages),
+        'packages': packages,
+        'stdout': res['stdout'],
+        'stderr': res['stderr'],
+    }
+
+
+@app.post('/api/updates/os/upgrade')
+def os_upgrade(request: Request, user: dict = Depends(get_current_user)):
+    res = run_remote_command("apt upgrade -y 2>&1", timeout=900)
+    log_activity(user.get('username', '?'), 'OS_UPDATE_UPGRADE', f'exit_code={res["exit_code"]}', request.client.host if request.client else None)
+    return {
+        'exit_code': res['exit_code'],
+        'stdout': res['stdout'],
+        'stderr': res['stderr'],
+    }
+
+
+@app.post('/api/updates/os/clean')
+def os_clean(request: Request, user: dict = Depends(get_current_user)):
+    res = run_remote_command("apt autoremove -y 2>&1 && apt autoclean 2>&1", timeout=300)
+    log_activity(user.get('username', '?'), 'OS_UPDATE_CLEAN', f'exit_code={res["exit_code"]}', request.client.host if request.client else None)
+    return {
+        'exit_code': res['exit_code'],
+        'stdout': res['stdout'],
+        'stderr': res['stderr'],
+    }
+
+
+@app.post('/api/updates/docker/pull')
+def docker_update(request: Request, user: dict = Depends(get_current_user)):
+    results = []
+
+    # Compose-based stacks
+    for name, compose_path in SERVICE_COMPOSE.items():
+        pull = run_remote_command(f"docker compose -f {compose_path}/docker-compose.yml pull 2>&1", timeout=600)
+        up = run_remote_command(f"docker compose -f {compose_path}/docker-compose.yml up -d 2>&1", timeout=300)
+        results.append({
+            'service': name,
+            'type': 'compose',
+            'pull_exit_code': pull['exit_code'],
+            'pull_stdout': pull['stdout'],
+            'pull_stderr': pull['stderr'],
+            'up_exit_code': up['exit_code'],
+            'up_stdout': up['stdout'],
+            'up_stderr': up['stderr'],
+        })
+
+    # Standalone containers: pull current image and recreate
+    for name, container in STANDALONE_CONTAINERS.items():
+        inspect = run_remote_command(f"docker inspect -f '{{{{.Config.Image}}}}' {container} 2>/dev/null")
+        image = inspect['stdout'].strip()
+        if not image:
+            results.append({'service': name, 'type': 'container', 'error': f'Contenedor {container} no encontrado'})
+            continue
+        pull = run_remote_command(f"docker pull {image} 2>&1", timeout=600)
+        restart = run_remote_command(f"docker restart {container} 2>&1", timeout=120)
+        results.append({
+            'service': name,
+            'type': 'container',
+            'image': image,
+            'pull_exit_code': pull['exit_code'],
+            'pull_stdout': pull['stdout'],
+            'pull_stderr': pull['stderr'],
+            'restart_exit_code': restart['exit_code'],
+            'restart_stdout': restart['stdout'],
+            'restart_stderr': restart['stderr'],
+        })
+
+    log_activity(user.get('username', '?'), 'DOCKER_UPDATE', f'services={len(results)}', request.client.host if request.client else None)
+    return {'results': results}
+
+
+# ══════════════════════════════════════════════════════
 #  Git Management API
 # ══════════════════════════════════════════════════════
 
