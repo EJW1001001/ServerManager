@@ -1,10 +1,16 @@
 import json
 import os
+import time
+
+# Configurar zona horaria por defecto en el proceso
+if 'TZ' not in os.environ:
+    os.environ['TZ'] = 'America/Costa_Rica'
+time.tzset()
+
 import re
 import sqlite3
 from ipaddress import ip_address, ip_network
 from typing import Optional
-import time
 from pydantic import BaseModel
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request

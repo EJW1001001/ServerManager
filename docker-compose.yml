@@ -6,10 +6,13 @@ services:
     command: uvicorn app:app --host 0.0.0.0 --port 80
     env_file:
       - .env
+    environment:
+      - TZ=America/Costa_Rica
     volumes:
       - ./data:/app/data
       - /home/admin/Desktop/Recetas/database.db:/app/data/recetas.db
       - /home/admin/Desktop/ServerElectrocardiogramas/db/ekg.db:/app/data/ekg.db
+      - ./app.py:/app/app.py
     restart: unless-stopped
 
   
