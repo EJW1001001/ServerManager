@@ -12,6 +12,23 @@ let editingUserId = null;
 let cpuChart = null;
 let ramChart = null;
 let chartInterval = null;
+// Deployment-specific values come from the backend (GET /api/services/config)
+let SERVER_HOST = window.location.hostname;
+let SERVICES_CONFIG = null;
+
+// ─── HTML escaping (all server data must pass through this before innerHTML) ───
+function escapeHtml(value) {
+  if (value === null || value === undefined) return '';
+  return String(value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+const esc = escapeHtml;
+// Safe JS string literal for inline onclick="fn(...)" attributes
+const jsArg = (value) => esc(JSON.stringify(String(value ?? '')));
 
 // ─── DOM References ───
 const $ = (id) => document.getElementById(id);
@@ -32,7 +49,7 @@ function showToast(message, type = 'info', duration = 4000) {
   const toast = document.createElement('div');
   toast.className = `toast ${type}`;
   const icons = { info: 'ℹ️', success: '✅', error: '❌' };
-  toast.innerHTML = `<span>${icons[type] || ''}</span><span>${message}</span>`;
+  toast.innerHTML = `<span>${icons[type] || ''}</span><span>${esc(message)}</span>`;
   toastContainer.appendChild(toast);
   setTimeout(() => {
     toast.classList.add('leaving');
@@ -111,6 +128,23 @@ async function api(path, method = 'GET', body = null) {
   return await res.json();
 }
 
+// ─── Deployment config ───
+async function loadServicesConfig() {
+  try {
+    SERVICES_CONFIG = await api('api/services/config');
+    if (SERVICES_CONFIG.public_host) SERVER_HOST = SERVICES_CONFIG.public_host;
+  } catch (e) {
+    SERVICES_CONFIG = null;
+  }
+  // Links declared in index.html as <a data-service-port="7070">
+  document.querySelectorAll('[data-service-port]').forEach(a => {
+    a.href = `http://${SERVER_HOST}:${a.dataset.servicePort}`;
+  });
+  document.querySelectorAll('[data-config="videototem-path"]').forEach(el => {
+    el.textContent = (SERVICES_CONFIG && SERVICES_CONFIG.videototem && SERVICES_CONFIG.videototem.compose_path) || '—';
+  });
+}
+
 // ─── Bootstrapper ───
 async function initialize() {
   try {
@@ -131,6 +165,7 @@ async function initialize() {
 
       document.querySelectorAll('.hidden-auth').forEach(el => el.classList.remove('hidden-auth'));
       sidebar.classList.remove('hidden', 'collapsed');
+      await loadServicesConfig();
       await switchTab('tab-resumen');
       startAutoRefresh();
       initCharts();
@@ -232,11 +267,13 @@ async function handleLogin() {
     $('user-avatar').textContent = username.charAt(0).toUpperCase();
     if ($('user-role-label')) $('user-role-label').textContent = data.user.role;
     showToast(`Sesión iniciada como ${username}`, 'success');
+    await loadServicesConfig();
     await switchTab('tab-resumen');
     startAutoRefresh();
     initCharts();
     loadGitRepos();
     loadAllInlineSchedules();
+    initUpdatesModule();
   } catch (err) {
     loginMessage.textContent = err.message;
     loginMessage.classList.add('visible');
@@ -387,11 +424,11 @@ async function loadGitRepos() {
     }
     tbody.innerHTML = repos.map(r => `
       <tr>
-        <td style="font-weight:bold; color:#fff;">${r.name}</td>
-        <td class="mono" style="font-size:0.8rem;">${r.path}</td>
+        <td style="font-weight:bold; color:#fff;">${esc(r.name)}</td>
+        <td class="mono" style="font-size:0.8rem;">${esc(r.path)}</td>
         <td class="text-right">
-          <button class="btn btn-secondary btn-sm" onclick="gitAction('${r.name}', 'pull', this)">⬇️ Pull</button>
-          <button class="btn btn-primary btn-sm" onclick="gitAction('${r.name}', 'push', this)">⬆️ Push</button>
+          <button class="btn btn-secondary btn-sm" onclick="gitAction(${jsArg(r.name)}, 'pull', this)">⬇️ Pull</button>
+          <button class="btn btn-primary btn-sm" onclick="gitAction(${jsArg(r.name)}, 'push', this)">⬆️ Push</button>
         </td>
       </tr>
     `).join('');
@@ -482,11 +519,11 @@ async function loadUpdatesGitRepos() {
     }
     tbody.innerHTML = repos.map(r => `
       <tr>
-        <td style="font-weight:bold; color:#fff;">${r.name}</td>
-        <td class="mono" style="font-size:0.8rem;">${r.path}</td>
+        <td style="font-weight:bold; color:#fff;">${esc(r.name)}</td>
+        <td class="mono" style="font-size:0.8rem;">${esc(r.path)}</td>
         <td class="text-right">
-          <button class="btn btn-secondary btn-sm" onclick="gitAction('${r.name}', 'pull', this)">⬇️ Pull</button>
-          <button class="btn btn-primary btn-sm" onclick="gitAction('${r.name}', 'push', this)">⬆️ Push</button>
+          <button class="btn btn-secondary btn-sm" onclick="gitAction(${jsArg(r.name)}, 'pull', this)">⬇️ Pull</button>
+          <button class="btn btn-primary btn-sm" onclick="gitAction(${jsArg(r.name)}, 'push', this)">⬆️ Push</button>
         </td>
       </tr>
     `).join('');
@@ -522,7 +559,7 @@ async function runOsUpdate(action) {
         if (pkgs.length === 0) {
           list.innerHTML = '<tr><td class="text-center text-muted">El sistema está al día.</td></tr>';
         } else {
-          list.innerHTML = pkgs.map(p => `<tr><td class="mono" style="font-size:0.82rem;">${p}</td></tr>`).join('');
+          list.innerHTML = pkgs.map(p => `<tr><td class="mono" style="font-size:0.82rem;">${esc(p)}</td></tr>`).join('');
         }
       }
     }
@@ -622,7 +659,7 @@ async function loadSchedules() {
           <td>${actionBadge}</td>
           <td>${humanizeCron(s.cron_expression)}</td>
           <td class="text-right">
-            <button class="btn btn-danger btn-sm" onclick="deleteSchedule(${s.id})">🗑️</button>
+            <button class="btn btn-danger btn-sm" onclick="deleteSchedule(${Number(s.id)})">🗑️</button>
           </td>
         </tr>
       `;
@@ -988,9 +1025,9 @@ function renderVideoTotemComposeTable(services) {
     const badge = isUp ? makeBadge('running', 'status-online') : makeBadge('stopped', 'status-offline');
     const shortName = s.name.replace('multitotemvideo-', '').replace(/-1$/, '');
     const actionBtn = isUp
-      ? `<button class="btn btn-danger btn-sm" onclick="runContainerActionDirect('${s.name}', 'stop')">⏹</button>`
-      : `<button class="btn btn-success btn-sm" onclick="runContainerActionDirect('${s.name}', 'start')">▶</button>`;
-    const logsBtn = `<button class="btn btn-secondary btn-sm" onclick="openLogsModal('${s.name}', '${shortName}')">📋 Logs</button>`;
+      ? `<button class="btn btn-danger btn-sm" onclick="runContainerActionDirect(${jsArg(s.name)}, 'stop')">⏹</button>`
+      : `<button class="btn btn-success btn-sm" onclick="runContainerActionDirect(${jsArg(s.name)}, 'start')">▶</button>`;
+    const logsBtn = `<button class="btn btn-secondary btn-sm" onclick="openLogsModal(${jsArg(s.name)}, ${jsArg(shortName)})">📋 Logs</button>`;
     return `<tr>
       <td class="mono" style="font-size:0.78rem; font-weight:600; color:#fff;">${shortName}</td>
       <td>${badge} <span style="font-size:0.72rem; color:var(--text-muted);">${s.status}</span></td>
@@ -1039,7 +1076,7 @@ function renderInspectInfo(inspect, elementId) {
   }
   const portsHtml = inspect.ports.map(p => {
     let hostBindings = p.host_bindings.length > 0 ? p.host_bindings.join(', ') : 'Ninguno';
-    hostBindings = hostBindings.replace(/0\.0\.0\.0/g, '192.0.2.10').replace(/::/g, '192.0.2.10');
+    hostBindings = hostBindings.replace(/0\.0\.0\.0/g, SERVER_HOST).replace(/::/g, SERVER_HOST);
     return `<tr><td>${p.container_port}</td><td>➜</td><td><strong>${hostBindings}</strong></td></tr>`;
   }).join('');
   const networksHtml = Object.entries(inspect.networks).map(([name, net]) => {
@@ -1089,23 +1126,24 @@ async function loadCredentials(service) {
       tbody.innerHTML = `<tr><td colspan="5" class="text-center text-muted">No hay credenciales guardadas para este servicio.</td></tr>`;
       return;
     }
+    creds.forEach(c => { credentialCache[c.id] = c; });
     tbody.innerHTML = creds.map(c => {
-      const notes = c.notes ? c.notes : '—';
+      const notes = esc(c.notes ? c.notes : '—');
       return `
         <tr>
-          <td style="font-weight:600; color:#fff;">${c.label}</td>
-          <td class="mono">${c.username}</td>
+          <td style="font-weight:600; color:#fff;">${esc(c.label)}</td>
+          <td class="mono">${esc(c.username)}</td>
           <td>
             <div style="display: flex; align-items: center; gap: 8px;">
-              <input type="password" value="${c.password}" class="mono password-field" readonly style="background:transparent; border:none; color:var(--text-main); font-family:monospace; font-size:0.85rem; width:120px;" />
+              <input type="password" value="${esc(c.password)}" class="mono password-field" readonly style="background:transparent; border:none; color:var(--text-main); font-family:monospace; font-size:0.85rem; width:120px;" />
               <button class="btn btn-ghost btn-sm toggle-password-btn" onclick="togglePasswordVisibility(this)">👁️</button>
             </div>
           </td>
           <td style="font-size: 0.78rem; color:var(--text-muted); max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${notes}">${notes}</td>
           <td class="text-right">
             <div style="display:inline-flex; gap:5px;">
-              <button class="btn btn-secondary btn-sm" onclick="editCredential(${c.id}, '${c.service}', '${c.label.replace(/'/g, "\\'")}', '${c.username.replace(/'/g, "\\'")}', '${c.password.replace(/'/g, "\\'")}', '${c.notes ? c.notes.replace(/'/g, "\\'").replace(/\n/g, "\\n") : ''}')">✏️</button>
-              <button class="btn btn-danger btn-sm" onclick="deleteCredential(${c.id}, '${c.service}')">🗑</button>
+              <button class="btn btn-secondary btn-sm" onclick="editCredential(${Number(c.id)})">✏️</button>
+              <button class="btn btn-danger btn-sm" onclick="deleteCredential(${Number(c.id)}, ${jsArg(c.service)})">🗑</button>
             </div>
           </td>
         </tr>`;
@@ -1139,13 +1177,17 @@ window.openCredModal = function(service, credId) {
   $('service-cred-modal').classList.remove('hidden');
 };
 
-window.editCredential = function(id, service, label, username, password, notes) {
-  $('c-id').value = id;
-  $('c-service').value = service;
-  $('c-label').value = label;
-  $('c-username').value = username;
-  $('c-password').value = password;
-  $('c-notes').value = notes || '';
+const credentialCache = {};
+
+window.editCredential = function(id) {
+  const c = credentialCache[id];
+  if (!c) return;
+  $('c-id').value = c.id;
+  $('c-service').value = c.service;
+  $('c-label').value = c.label;
+  $('c-username').value = c.username;
+  $('c-password').value = c.password;
+  $('c-notes').value = c.notes || '';
   $('service-cred-modal-title').textContent = '✏️ Editar Credencial';
   $('service-cred-modal-msg').textContent = '';
   $('service-cred-modal').classList.remove('hidden');
@@ -1314,13 +1356,13 @@ async function refreshSummaryTab() {
 
     function renderCreds(creds) {
       if (!creds || creds.length === 0) return '<span style="color:var(--text-muted);">—</span>';
-      return creds.map(c => `<div style="margin-bottom:2px;"><strong>${c.label}:</strong> <code>${c.username}</code> / <code>${c.password}</code></div>`).join('');
+      return creds.map(c => `<div style="margin-bottom:2px;"><strong>${esc(c.label)}:</strong> <code>${esc(c.username)}</code> / <code>${esc(c.password)}</code></div>`).join('');
     }
 
     function renderSvcUsers(users, service) {
       const filtered = users.filter(u => u.service === service);
       if (filtered.length === 0) return '<span style="color:var(--text-muted);">Sin usuarios registrados</span>';
-      return filtered.map(u => `<code>${u.username}</code>`).join(', ');
+      return filtered.map(u => `<code>${esc(u.username)}</code>`).join(', ');
     }
 
     function renderVolumes(inspect) {
@@ -1404,32 +1446,32 @@ async function refreshSummaryTab() {
             <tbody>
               <tr>
                 <td style="font-weight:600;">🩺 Orthanc DICOM</td>
-                <td class="mono" style="color:var(--accent); font-weight:600;">192.0.2.10:8042</td>
-                <td class="mono" style="color:#4ade80; font-weight:600;">192.0.2.10:8042</td>
+                <td class="mono" style="color:var(--accent); font-weight:600;">${esc(SERVER_HOST)}:8042</td>
+                <td class="mono" style="color:#4ade80; font-weight:600;">${esc(SERVER_HOST)}:8042</td>
                 <td>${serviceStatusBadge(orthancInspect ? orthancInspect.status : 'inactive')}</td>
               </tr>
               <tr>
                 <td style="font-weight:600;">🍽️ Recetas App</td>
-                <td class="mono" style="color:var(--accent); font-weight:600;">192.0.2.10:4001</td>
-                <td class="mono" style="color:#4ade80; font-weight:600;">192.0.2.10:4001</td>
+                <td class="mono" style="color:var(--accent); font-weight:600;">${esc(SERVER_HOST)}:4001</td>
+                <td class="mono" style="color:#4ade80; font-weight:600;">${esc(SERVER_HOST)}:4001</td>
                 <td>${serviceStatusBadge(recetasInspect ? recetasInspect.status : 'inactive')}</td>
               </tr>
               <tr>
                 <td style="font-weight:600;">💓 Electrocardiogramas</td>
-                <td class="mono" style="color:var(--accent); font-weight:600;">192.0.2.10:4000</td>
-                <td class="mono" style="color:#4ade80; font-weight:600;">192.0.2.10:2525</td>
+                <td class="mono" style="color:var(--accent); font-weight:600;">${esc(SERVER_HOST)}:4000</td>
+                <td class="mono" style="color:#4ade80; font-weight:600;">${esc(SERVER_HOST)}:2525</td>
                 <td>${serviceStatusBadge(ekgInspect ? ekgInspect.status : 'inactive')}</td>
               </tr>
               <tr>
                 <td style="font-weight:600;">📺 VideoTotem</td>
-                <td class="mono" style="color:var(--accent); font-weight:600;">192.0.2.10:7070</td>
-                <td class="mono" style="color:#4ade80; font-weight:600;">192.0.2.10:7070</td>
+                <td class="mono" style="color:var(--accent); font-weight:600;">${esc(SERVER_HOST)}:7070</td>
+                <td class="mono" style="color:#4ade80; font-weight:600;">${esc(SERVER_HOST)}:7070</td>
                 <td>${serviceStatusBadge(dashboard && dashboard.videoTotem && dashboard.videoTotem.running_services ? (dashboard.videoTotem.running_services.length > 0 ? 'active' : 'inactive') : 'unknown')}</td>
               </tr>
               <tr>
                 <td style="font-weight:600;">🔐 Server Manager</td>
-                <td class="mono" style="color:var(--accent); font-weight:600;">192.0.2.10:8082</td>
-                <td class="mono" style="color:#4ade80; font-weight:600;">192.0.2.10:8082</td>
+                <td class="mono" style="color:var(--accent); font-weight:600;">${esc(SERVER_HOST)}:8082</td>
+                <td class="mono" style="color:#4ade80; font-weight:600;">${esc(SERVER_HOST)}:8082</td>
                 <td>${makeBadge('Activo', 'status-online')}</td>
               </tr>
             </tbody>
@@ -1454,7 +1496,7 @@ async function refreshSummaryTab() {
           </div>
           <div class="summary-card">
             <div class="summary-card-title">📺 VideoTotem</div>
-            <div style="font-size:0.8rem; margin-bottom:2px;"><code>/home/admin/Desktop/MultiTotemVideo</code></div>
+            <div style="font-size:0.8rem; margin-bottom:2px;"><code>${esc((SERVICES_CONFIG && SERVICES_CONFIG.videototem && SERVICES_CONFIG.videototem.compose_path) || '—')}</code></div>
             <div style="font-size:0.8rem; margin-bottom:2px;">Volumen DB: <code>db_data</code> (PostgreSQL)</div>
             <div style="font-size:0.8rem;">Volumen Storage: <code>storage_data</code> (Supabase)</div>
           </div>
@@ -1494,10 +1536,10 @@ async function refreshSummaryTab() {
       <div style="margin-top:24px; padding:14px; background:rgba(255,255,255,0.02); border:1px solid var(--border); border-radius:8px;">
         <div style="font-weight:600; margin-bottom:8px; color:#fff;">📌 Notas de acceso</div>
         <ul style="font-size:0.82rem; color:var(--text-muted); padding-left:20px; line-height:1.8;">
-          <li><strong>Red interna:</strong> Accesible desde la red local (192.0.2.x)</li>
+          <li><strong>Red interna:</strong> Accesible desde la red local del servidor</li>
           <li><strong>Red externa:</strong> Accesible desde fuera de la red local</li>
           <li><strong>ECG:</strong> Puerto interno <code>4000</code>, acceso externo por <code>2525</code></li>
-          <li><strong>Server Manager:</strong> <code>http://192.0.2.10:8082</code></li>
+          <li><strong>Server Manager:</strong> <code>${esc(window.location.origin)}</code></li>
           <li><strong>Panel de administración:</strong> usuario del sistema Linux, misma contraseña</li>
         </ul>
       </div>
@@ -1580,13 +1622,13 @@ async function loadUsers() {
         : `<span style="color:var(--accent);">🔧 admin</span>`;
       const lastLogin = u.last_login ? new Date(u.last_login + 'Z').toLocaleString('es-CR') : '—';
       const created = u.created_at ? new Date(u.created_at + 'Z').toLocaleDateString('es-CR') : '—';
-      const editBtn = `<button class="btn btn-secondary btn-sm" onclick="editUser(${u.id}, '${u.username}', '${u.role}', ${u.active})">✏️ Editar</button>`;
-      const deleteBtn = !isMe ? `<button class="btn btn-danger btn-sm" onclick="deleteUser(${u.id}, '${u.username}')">🗑</button>` : '';
-      const toggleBtn = `<button class="btn btn-warning btn-sm" onclick="toggleUserActive(${u.id}, ${u.active})">${u.active ? '🔒' : '🔓'}</button>`;
+      const editBtn = `<button class="btn btn-secondary btn-sm" onclick="editUser(${Number(u.id)}, ${jsArg(u.username)}, ${jsArg(u.role)}, ${u.active ? 1 : 0})">✏️ Editar</button>`;
+      const deleteBtn = !isMe ? `<button class="btn btn-danger btn-sm" onclick="deleteUser(${Number(u.id)}, ${jsArg(u.username)})">🗑</button>` : '';
+      const toggleBtn = `<button class="btn btn-warning btn-sm" onclick="toggleUserActive(${Number(u.id)}, ${u.active ? 1 : 0})">${u.active ? '🔒' : '🔓'}</button>`;
       return `<tr ${isMe ? 'style="background:rgba(99,102,241,0.08);"' : ''}>
         <td class="mono">${u.id}</td>
         <td>
-          <span style="font-weight:600;">${u.username}</span>
+          <span style="font-weight:600;">${esc(u.username)}</span>
           ${isMe ? '<span style="color:var(--accent); font-size:0.7rem;"> (tú)</span>' : ''}
         </td>
         <td>${roleBadge}</td>
@@ -1720,13 +1762,13 @@ async function loadServiceUsers() {
       const svcLabel = serviceLabels[u.service] || u.service;
       const created = u.created_at ? new Date(u.created_at + 'Z').toLocaleDateString('es-CR') : '—';
       return `<tr>
-        <td>${svcLabel}</td>
-        <td class="mono" style="font-weight:600;">${u.username}</td>
+        <td>${esc(svcLabel)}</td>
+        <td class="mono" style="font-weight:600;">${esc(u.username)}</td>
         <td style="font-size:0.78rem; color:var(--text-muted);">${created}</td>
         <td class="text-right">
           <div style="display:inline-flex; gap:5px;">
-            <button class="btn btn-secondary btn-sm" onclick="openServiceUserModal('${u.service}', '${u.username}')">✏️ Editar</button>
-            <button class="btn btn-danger btn-sm" onclick="deleteServiceUser('${u.service}', '${u.username}')">🗑</button>
+            <button class="btn btn-secondary btn-sm" onclick="openServiceUserModal(${jsArg(u.service)}, ${jsArg(u.username)})">✏️ Editar</button>
+            <button class="btn btn-danger btn-sm" onclick="deleteServiceUser(${jsArg(u.service)}, ${jsArg(u.username)})">🗑</button>
           </div>
         </td>
       </tr>`;
@@ -1851,10 +1893,10 @@ async function loadActivityLogs() {
       const color = actionColors[log.action] || '#94a3b8';
       return `<tr>
         <td class="mono" style="font-size:0.78rem; color:var(--text-muted);">${dt}</td>
-        <td style="font-weight:600;">${log.username}</td>
-        <td><span style="color:${color}; font-weight:700; font-size:0.8rem;">${log.action}</span></td>
-        <td style="font-size:0.78rem; color:var(--text-secondary);">${log.details || '—'}</td>
-        <td class="mono" style="font-size:0.75rem; color:var(--text-muted);">${log.ip_address || '—'}</td>
+        <td style="font-weight:600;">${esc(log.username)}</td>
+        <td><span style="color:${color}; font-weight:700; font-size:0.8rem;">${esc(log.action)}</span></td>
+        <td style="font-size:0.78rem; color:var(--text-secondary);">${esc(log.details || '—')}</td>
+        <td class="mono" style="font-size:0.75rem; color:var(--text-muted);">${esc(log.ip_address || '—')}</td>
       </tr>`;
     }).join('');
 

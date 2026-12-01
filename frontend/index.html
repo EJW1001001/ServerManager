@@ -6,7 +6,7 @@
   <meta name="description" content="Panel de gestión del servidor — Docker, servicios, usuarios y monitoreo." />
   <title>Server Manager — Panel de Control</title>
   <link rel="stylesheet" href="static/app.css" />
-  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js" crossorigin="anonymous"></script>
 </head>
 <body>
   <div class="app-layout">
@@ -100,7 +100,7 @@
           </div>
           <div class="field">
             <label for="username">Usuario del sistema</label>
-            <input id="username" type="text" placeholder="Ej. soporte" autocomplete="username" />
+            <input id="username" type="text" placeholder="Usuario Linux del servidor" autocomplete="username" />
           </div>
           <div class="field">
             <label for="password">Contraseña</label>
@@ -534,13 +534,13 @@
               <div class="card-title"><span class="icon">🌐</span> Mapeos de Puertos y Almacenamiento</div>
               <div class="inspect-container-info">
                 <table class="health-table" style="font-size:0.82rem;">
-                  <tr><td>Puerto Frontend Web (Nginx)</td><td><strong>7070 (Host)</strong> ➜ 80 (Contenedor)</td><td><a href="http://192.0.2.10:7070" target="_blank" style="color:var(--accent);">Abrir ➜</a></td></tr>
-                  <tr><td>Puerto API Supabase (Kong)</td><td><strong>8000 (Host)</strong> ➜ 8000 (Contenedor)</td><td><a href="http://192.0.2.10:8000" target="_blank" style="color:var(--accent);">Abrir ➜</a></td></tr>
-                  <tr><td>Puerto Studio Panel (Dashboard)</td><td><strong>3001 (Host)</strong> ➜ 3000 (Contenedor)</td><td><a href="http://192.0.2.10:3001" target="_blank" style="color:var(--accent);">Abrir ➜</a></td></tr>
+                  <tr><td>Puerto Frontend Web (Nginx)</td><td><strong>7070 (Host)</strong> ➜ 80 (Contenedor)</td><td><a href="#" data-service-port="7070" target="_blank" rel="noopener noreferrer" style="color:var(--accent);">Abrir ➜</a></td></tr>
+                  <tr><td>Puerto API Supabase (Kong)</td><td><strong>8000 (Host)</strong> ➜ 8000 (Contenedor)</td><td><a href="#" data-service-port="8000" target="_blank" rel="noopener noreferrer" style="color:var(--accent);">Abrir ➜</a></td></tr>
+                  <tr><td>Puerto Studio Panel (Dashboard)</td><td><strong>3001 (Host)</strong> ➜ 3000 (Contenedor)</td><td><a href="#" data-service-port="3001" target="_blank" rel="noopener noreferrer" style="color:var(--accent);">Abrir ➜</a></td></tr>
                   <tr><td>Puerto PostgreSQL DB</td><td><strong>5432 (Host)</strong> ➜ 5432 (Contenedor)</td><td></td></tr>
                   <tr><td>Volumen Base de Datos (db_data)</td><td>Almacenamiento persistente PostgreSQL</td><td></td></tr>
                   <tr><td>Volumen de Videos (storage_data)</td><td>Almacenamiento local para Supabase Storage</td><td></td></tr>
-                  <tr><td>Ruta local de Nginx</td><td>/home/admin/Desktop/MultiTotemVideo</td><td></td></tr>
+                  <tr><td>Ruta del stack (docker compose)</td><td class="mono" data-config="videototem-path">—</td><td></td></tr>
                 </table>
               </div>
             </article>
@@ -782,7 +782,7 @@
       </div>
 
       <p class="note" style="margin-top:12px;">
-        🔐 El usuario iniciará sesión usando su <strong>contraseña de Linux</strong> (ej. soporte). No se guarda ninguna contraseña en el panel.
+        🔐 El usuario iniciará sesión usando su <strong>contraseña de Linux</strong> . No se guarda ninguna contraseña en el panel.
       </p>
 
       <div id="user-modal-msg" style="color:var(--danger); font-size:0.82rem; margin-top:8px;"></div>
