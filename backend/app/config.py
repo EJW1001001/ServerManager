@@ -5,8 +5,7 @@ is read from environment variables here, so no infrastructure detail needs to
 live in the source code. See ``.env.example`` at the repository root.
 """
 import os
-import secrets
-import warnings
+import sys
 from dataclasses import dataclass, field
 from ipaddress import ip_network
 from pathlib import Path
@@ -30,11 +29,46 @@ def _bool(name: str, default: bool = False) -> bool:
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 REPO_DIR = BACKEND_DIR.parent
 
+MIN_SECRET_LENGTH = 32
+
+
+class ConfigError(RuntimeError):
+    """Raised when the configuration is unsafe or incomplete; the app refuses to start."""
+
+
+def _required_secret(name: str, hint: str) -> str:
+    value = os.getenv(name, "")
+    if len(value) < MIN_SECRET_LENGTH:
+        raise ConfigError(
+            f"{name} is missing or shorter than {MIN_SECRET_LENGTH} characters. "
+            f"Refusing to start. {hint}"
+        )
+    return value
+
+
+def _required_fernet_key(name: str) -> str:
+    value = os.getenv(name, "").strip()
+    hint = (
+        "Generate one with: python -c \"from cryptography.fernet import Fernet; "
+        "print(Fernet.generate_key().decode())\""
+    )
+    if not value:
+        raise ConfigError(f"{name} is not set. Refusing to start. {hint}")
+    try:
+        from cryptography.fernet import Fernet
+
+        Fernet(value.encode())
+    except Exception as exc:  # noqa: BLE001
+        raise ConfigError(f"{name} is not a valid Fernet key ({exc}). {hint}") from exc
+    return value
+
 
 @dataclass
 class Settings:
     # ── Security ──
     jwt_secret: str = ""
+    # Fernet key used to encrypt stored service credentials at rest
+    credentials_encryption_key: str = ""
     jwt_algorithm: str = "HS256"
     jwt_expiration_hours: int = 12
     # CIDRs allowed to reach the panel at all (network allow-list middleware)
@@ -75,14 +109,16 @@ class Settings:
 
 
 def load_settings() -> Settings:
-    jwt_secret = os.getenv("JWT_SECRET", "")
-    if len(jwt_secret) < 32:
-        warnings.warn(
-            "JWT_SECRET is missing or shorter than 32 characters; using a random "
-            "ephemeral secret (sessions will be invalidated on restart).",
-            stacklevel=2,
-        )
-        jwt_secret = secrets.token_urlsafe(48)
+    """Read and validate the configuration. Raises :class:`ConfigError` on unsafe values."""
+    jwt_secret = _required_secret(
+        "JWT_SECRET",
+        'Generate one with: python -c "import secrets; print(secrets.token_urlsafe(48))"',
+    )
+    credentials_key = _required_fernet_key("CREDENTIALS_ENCRYPTION_KEY")
+    # Optional, but if it is set it must be a real secret, not a placeholder
+    service_token = os.getenv("SERVICE_VERIFY_TOKEN") or None
+    if service_token is not None:
+        service_token = _required_secret("SERVICE_VERIFY_TOKEN", "Leave it empty to disable it.")
 
     allowed = _csv(
         "ALLOWED_NETWORKS",
@@ -91,10 +127,11 @@ def load_settings() -> Settings:
 
     return Settings(
         jwt_secret=jwt_secret,
+        credentials_encryption_key=credentials_key,
         jwt_expiration_hours=int(os.getenv("JWT_EXPIRATION_HOURS", "12")),
         allowed_networks=[ip_network(c, strict=False) for c in allowed],
         initial_superadmin=os.getenv("INITIAL_SUPERADMIN") or None,
-        service_verify_token=os.getenv("SERVICE_VERIFY_TOKEN") or None,
+        service_verify_token=service_token,
         remote_mode=os.getenv("REMOTE_MODE", "ssh").strip().lower(),
         ssh_host=os.getenv("SSH_HOST") or None,
         ssh_port=int(os.getenv("SSH_PORT", "22")),
@@ -121,4 +158,8 @@ def load_settings() -> Settings:
     )
 
 
-settings = load_settings()
+try:
+    settings = load_settings()
+except ConfigError as _exc:
+    sys.stderr.write(f"\n[server-manager] Configuration error: {_exc}\n\n")
+    raise

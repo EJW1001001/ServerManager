@@ -12,6 +12,8 @@ os.environ.update(
         "MOCK_LOGIN_PASSWORD": "demo-password",
         "INITIAL_SUPERADMIN": "demo",
         "JWT_SECRET": "test-secret-" + "x" * 40,
+        # Fixed, test-only Fernet key (never use it outside the test suite)
+        "CREDENTIALS_ENCRYPTION_KEY": "dGVzdC1vbmx5LWtleS1kby1ub3QtdXNlLTAwMDAwMDA=",
         "DB_PATH": str(_TMP / "server_manager.db"),
         "ALLOWED_NETWORKS": "127.0.0.0/8",
         "SERVICE_VERIFY_TOKEN": "",
