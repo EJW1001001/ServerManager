@@ -1,7 +1,14 @@
 #!/usr/bin/env python3
-import sys
+"""CLI to manage the panel's users (run from the backend/ directory).
+
+    python manage_users.py add <linux-username> superadmin
+"""
 import sqlite3
-from database import init_db, get_db_connection, get_system_user_info
+import sys
+
+from app.database import get_db_connection, get_system_user_info, init_db
+from app.security import VALID_ROLES
+
 
 def usage():
     print("Uso: python3 manage_users.py <accion> [argumentos]")
@@ -21,7 +28,7 @@ def cmd_add(username, role="admin"):
     init_db() # Ensure DB is initialized
     
     # Check if role is valid
-    if role not in ("admin", "superadmin", "viewer"):
+    if role not in VALID_ROLES:
         print(f"Error: Rol '{role}' no válido. Use 'admin', 'superadmin' o 'viewer'.")
         sys.exit(1)
         

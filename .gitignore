@@ -1,7 +1,25 @@
+# Python
 __pycache__/
-*.pyc
-.env
-*.log
+*.py[cod]
 .venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+
+# Secrets / local config
+.env
+.env.*
+!.env.example
+
+# Runtime data (SQLite databases, logs)
+data/
 *.db
 *.db-journal
+*.sqlite3
+*.log
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

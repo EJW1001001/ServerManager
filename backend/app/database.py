@@ -1,15 +1,16 @@
-import sqlite3
+"""SQLite persistence for the panel: users, activity log, credentials, schedules."""
 import os
+import re
+import sqlite3
 
-DB_PATH = os.getenv("DB_PATH", "data/server_manager.db")
+from .config import settings
+from .remote import run_remote_command
 
-# Paths to host's /etc/passwd and /etc/shadow (mounted from host)
-HOST_PASSWD = os.getenv("HOST_PASSWD", "/etc/host_passwd")
-HOST_SHADOW = os.getenv("HOST_SHADOW", "/etc/host_shadow")
+USERNAME_RE = re.compile(r"^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$")
 
 
 def init_db():
-    db_dir = os.path.dirname(DB_PATH)
+    db_dir = os.path.dirname(settings.db_path)
     if db_dir:
         os.makedirs(db_dir, exist_ok=True)
 
@@ -56,10 +57,13 @@ def init_db():
         )
     ''')
 
-    # Seed default soporte user if table is empty
+    # Optionally bootstrap the first superadmin (a Linux user on the managed host)
     cursor.execute("SELECT COUNT(*) FROM users")
-    if cursor.fetchone()[0] == 0:
-        cursor.execute("INSERT INTO users (username, role, active) VALUES (?, ?, ?)", ('soporte', 'superadmin', 1))
+    if cursor.fetchone()[0] == 0 and settings.initial_superadmin:
+        cursor.execute(
+            "INSERT INTO users (username, role, active) VALUES (?, ?, ?)",
+            (settings.initial_superadmin, 'superadmin', 1),
+        )
 
     # Service credentials table
     cursor.execute('''
@@ -74,19 +78,7 @@ def init_db():
         )
     ''')
 
-    # Seed default service credentials if table is empty
-    cursor.execute("SELECT COUNT(*) FROM service_credentials")
-    if cursor.fetchone()[0] == 0:
-        default_creds = [
-            ('orthanc', 'Acceso Web Orthanc', 'REDACTED', 'REDACTED', 'Credenciales por defecto en el puerto 8042 (DICOM).'),
-            ('recetas', 'Administrador Recetas', 'admin', 'REDACTED', 'Usuario administrador por defecto.'),
-            ('videototem', 'Supabase Postgres', 'postgres', 'REDACTED', 'Contraseña de la base de datos local en docker-compose.'),
-            ('videototem', 'Supabase Studio', 'admin@localhost', '— (Autoconfirmado)', 'Credenciales para el panel de administración Studio en el puerto 3001.')
-        ]
-        cursor.executemany(
-            "INSERT INTO service_credentials (service, label, username, password, notes) VALUES (?, ?, ?, ?, ?)",
-            default_creds
-        )
+    # No default credentials are seeded: add them from the UI.
 
     # Container schedules table
     cursor.execute('''
@@ -104,49 +96,19 @@ def init_db():
 
 
 def get_db_connection():
-    conn = sqlite3.connect(DB_PATH)
+    conn = sqlite3.connect(settings.db_path)
     conn.row_factory = sqlite3.Row
     return conn
 
 
-# ─── System User Auth via SSH ───
-
-def verify_system_user(username: str, password: str) -> bool:
-    """Authenticate a Linux system user by attempting to connect to the remote host via SSH."""
-    import os
-    import paramiko
-    
-    ssh_host = os.getenv("SSH_HOST")
-    ssh_port = int(os.getenv("SSH_PORT", "22"))
-    
-    if not ssh_host:
-        return False
-        
-    ssh = paramiko.SSHClient()
-    ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
-    try:
-        ssh.connect(
-            hostname=ssh_host,
-            port=ssh_port,
-            username=username,
-            password=password,
-            timeout=10
-        )
-        return True
-    except Exception:
-        return False
-    finally:
-        ssh.close()
-
+# ─── Linux users on the managed host ───
 
 def get_system_user_info(username: str) -> dict | None:
     """Get info about a system user from the remote host's /etc/passwd."""
-    import re
-    if not re.match(r'^[a-zA-Z0-9_-]+$', username):
+    if not USERNAME_RE.match(username):
         return None
-        
-    from cli_runner import run_local_command
-    res = run_local_command(f"grep -w '^{username}' /etc/passwd")
+
+    res = run_remote_command(f"grep -w '^{username}' /etc/passwd")
     if res['exit_code'] == 0 and res['stdout']:
         parts = res['stdout'].split(':')
         if len(parts) >= 7:
@@ -162,9 +124,8 @@ def get_system_user_info(username: str) -> dict | None:
 
 def list_system_users() -> list[dict]:
     """Return all real system users (UID 1000-60000) from the remote host's /etc/passwd."""
-    from cli_runner import run_local_command
     users = []
-    res = run_local_command("cat /etc/passwd")
+    res = run_remote_command("cat /etc/passwd")
     if res['exit_code'] == 0 and res['stdout']:
         for line in res['stdout'].splitlines():
             parts = line.strip().split(':')

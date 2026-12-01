@@ -1,21 +1,18 @@
 services:
   server_manager:
-    build: .
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
     ports:
-      - "8082:80"
-    command: uvicorn app:app --host 0.0.0.0 --port 80
+      - "${SERVER_MANAGER_PORT:-8082}:80"
     env_file:
       - .env
     environment:
       - TZ=America/Costa_Rica
     volumes:
       - ./data:/app/data
-      - /home/admin/Desktop/Recetas/database.db:/app/data/recetas.db
-      - /home/admin/Desktop/ServerElectrocardiogramas/db/ekg.db:/app/data/ekg.db
-      - ./app.py:/app/app.py
+      # SQLite databases of the managed apps (used by "Usuarios de servicios").
+      # Set the host paths in .env; see .env.example.
+      - ${RECETAS_DB_HOST_PATH:-./data/external/recetas.db}:/app/data/recetas.db
+      - ${EKG_DB_HOST_PATH:-./data/external/ekg.db}:/app/data/ekg.db
     restart: unless-stopped
-
-  
-
-
-
