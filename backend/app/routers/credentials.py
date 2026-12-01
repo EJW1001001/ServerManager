@@ -1,9 +1,14 @@
-"""Stored service credentials (shown to admins only)."""
+"""Service-credentials vault (admins only).
+
+Passwords are encrypted at rest with Fernet (see :mod:`app.crypto`) and only
+decrypted when an admin reads them through the API.
+"""
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
+from ..crypto import DecryptionError, decrypt_secret, encrypt_secret
 from ..database import (
     get_db_connection,
     log_activity,
@@ -38,9 +43,15 @@ def get_service_credentials(service: str, user: dict = Depends(require_admin)):
         "FROM service_credentials WHERE service = ? ORDER BY label ASC",
         (service,)
     )
-    creds = [dict(row) for row in cursor.fetchall()]
+    rows = [dict(row) for row in cursor.fetchall()]
     conn.close()
-    return creds
+    for cred in rows:
+        try:
+            cred['password'] = decrypt_secret(cred['password'])
+        except DecryptionError:
+            cred['password'] = None
+            cred['error'] = 'No se pudo descifrar (¿cambió CREDENTIALS_ENCRYPTION_KEY?)'
+    return rows
 
 
 @router.post('/service-credentials')
@@ -53,7 +64,7 @@ def create_service_credential(data: ServiceCredentialCreate, request: Request, u
     cursor.execute(
         "INSERT INTO service_credentials (service, label, username, password, notes) "
         "VALUES (?, ?, ?, ?, ?)",
-        (data.service, data.label.strip(), data.username.strip(), data.password.strip(), data.notes)
+        (data.service, data.label.strip(), data.username.strip(), encrypt_secret(data.password), data.notes)
     )
     conn.commit()
     new_id = cursor.lastrowid
@@ -88,7 +99,7 @@ def update_service_credential(cred_id: int, data: ServiceCredentialUpdate, reque
         params.append(data.username.strip())
     if data.password is not None:
         changes.append("password = ?")
-        params.append(data.password.strip())
+        params.append(encrypt_secret(data.password))
     if data.notes is not None:
         changes.append("notes = ?")
         params.append(data.notes.strip())

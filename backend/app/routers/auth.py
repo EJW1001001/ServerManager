@@ -7,6 +7,7 @@ from fastapi import status as http_status
 from pydantic import BaseModel, Field
 
 from ..config import settings
+from ..crypto import secret_matches
 from ..database import get_db_connection, log_activity, update_last_login
 from ..ratelimit import login_limiter, verify_limiter
 from ..remote import verify_system_user
@@ -97,14 +98,16 @@ def verify_service_auth(
         conn = get_db_connection()
         cursor = conn.cursor()
         cursor.execute(
-            "SELECT username FROM service_credentials WHERE service = ? AND username = ? AND password = ?",
-            (data.service, data.username.strip(), data.password)
+            "SELECT username, password FROM service_credentials WHERE service = ? AND username = ?",
+            (data.service, data.username.strip())
         )
-        row = cursor.fetchone()
+        rows = cursor.fetchall()
         conn.close()
-        if row:
-            verify_limiter.reset(limiter_key)
-            return {"valid": True, "username": row['username']}
+        # Stored passwords are encrypted: decrypt and compare in constant time
+        for row in rows:
+            if secret_matches(row['password'], data.password):
+                verify_limiter.reset(limiter_key)
+                return {"valid": True, "username": row['username']}
     except Exception as e:  # noqa: BLE001
         print(f"[Auth Verify] Error: {e}")
 

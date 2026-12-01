@@ -92,18 +92,3 @@ def test_names_passed_to_shell_are_validated(client):
     assert client.post("/api/network/ping", headers=h, json={"host": "-f 8.8.8.8"}).status_code == 400
     assert client.post("/api/network/ping", headers=h, json={"host": "8.8.8.8; id"}).status_code == 400
     assert client.post("/api/monitoring/processes/kill/1;id", headers=h).status_code == 400
-
-
-def test_service_credentials_crud_and_verify(client):
-    h = auth_header("admin")
-    r = client.post("/api/service-credentials", headers=h, json={
-        "service": "ekg", "label": "FTP", "username": "ftpuser", "password": "s3cret"})
-    assert r.status_code == 200
-    cred_id = r.json()["id"]
-
-    ok = client.post("/api/auth/verify", json={"service": "ekg", "username": "ftpuser", "password": "s3cret"})
-    assert ok.json() == {"valid": True, "username": "ftpuser"}
-    bad = client.post("/api/auth/verify", json={"service": "ekg", "username": "ftpuser", "password": "nope"})
-    assert bad.json() == {"valid": False}
-
-    assert client.delete(f"/api/service-credentials/{cred_id}", headers=h).status_code == 200

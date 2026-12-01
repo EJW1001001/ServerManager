@@ -4,6 +4,7 @@ import re
 import sqlite3
 
 from .config import settings
+from .crypto import encrypt_secret, is_encrypted
 from .remote import run_remote_command
 
 USERNAME_RE = re.compile(r"^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$")
@@ -79,6 +80,7 @@ def init_db():
     ''')
 
     # No default credentials are seeded: add them from the UI.
+    migrate_plaintext_credentials(cursor)
 
     # Container schedules table
     cursor.execute('''
@@ -93,6 +95,25 @@ def init_db():
 
     conn.commit()
     conn.close()
+
+
+def migrate_plaintext_credentials(cursor) -> int:
+    """One-time migration: encrypt service credentials stored in plaintext.
+
+    Older versions stored ``service_credentials.password`` as plain text.
+    Rows without the encryption prefix are encrypted in place. The function
+    is idempotent, so it simply runs on every start.
+    """
+    cursor.execute("SELECT id, password FROM service_credentials")
+    pending = [(row[0], row[1]) for row in cursor.fetchall() if not is_encrypted(row[1])]
+    for cred_id, plaintext in pending:
+        cursor.execute(
+            "UPDATE service_credentials SET password = ? WHERE id = ?",
+            (encrypt_secret(plaintext or ""), cred_id),
+        )
+    if pending:
+        print(f"[server-manager] Encrypted {len(pending)} legacy plaintext service credential(s).")
+    return len(pending)
 
 
 def get_db_connection():
