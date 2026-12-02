@@ -1,5 +1,6 @@
 """Network interfaces, open connections and ping."""
 import json
+import shlex
 import re
 
 from fastapi import APIRouter, Depends
@@ -80,7 +81,7 @@ def run_ping(ping_data: PingRequest, user: dict = Depends(require_admin)):
     host = ping_data.host.strip()
     require_safe_host(host)
         
-    res = run_remote_command(f"ping -c 3 {host}")
+    res = run_remote_command(f"ping -c 3 -- {shlex.quote(host)}")
     return {
         'exit_code': res['exit_code'],
         'stdout': res['stdout'],

@@ -5,6 +5,7 @@ is read from environment variables here, so no infrastructure detail needs to
 live in the source code. See ``.env.example`` at the repository root.
 """
 import os
+import re
 import sys
 from dataclasses import dataclass, field
 from ipaddress import ip_network
@@ -93,19 +94,15 @@ class Settings:
     # ── Managed services ──
     public_host: str = "localhost"  # host/IP shown in the UI links
     services_base_dir: str = "/opt/services"  # where the managed git repos live
-    videototem_compose_dir: str = "/opt/services/MultiTotemVideo"
-    orthanc_container: str = "orthanc"
-    recetas_container: str = "recetas_app"
-    ekg_container: str = "ekg_manager"
-    recetas_db_path: str = "/app/data/recetas.db"
-    ekg_db_path: str = "/app/data/ekg.db"
+    # YAML/JSON file listing the managed services (see services.example.yaml)
+    services_file: str = "services.yaml"
 
     # ── Local storage / frontend ──
     db_path: str = "data/server_manager.db"
     serve_frontend: bool = True
     frontend_dir: str = str(REPO_DIR / "frontend")
     enable_docs: bool = False
-    timezone: str = "America/Costa_Rica"
+    timezone: str = "UTC"
 
 
 def load_settings() -> Settings:
@@ -119,6 +116,10 @@ def load_settings() -> Settings:
     service_token = os.getenv("SERVICE_VERIFY_TOKEN") or None
     if service_token is not None:
         service_token = _required_secret("SERVICE_VERIFY_TOKEN", "Leave it empty to disable it.")
+
+    services_base_dir = os.getenv("SERVICES_BASE_DIR", "/opt/services").rstrip("/")
+    if not re.match(r"^/[A-Za-z0-9._/-]+$", services_base_dir) or "/../" in services_base_dir + "/":
+        raise ConfigError(f"SERVICES_BASE_DIR must be an absolute path with safe characters: {services_base_dir!r}")
 
     allowed = _csv(
         "ALLOWED_NETWORKS",
@@ -141,20 +142,13 @@ def load_settings() -> Settings:
         ssh_known_hosts=os.getenv("SSH_KNOWN_HOSTS") or None,
         mock_login_password=os.getenv("MOCK_LOGIN_PASSWORD") or None,
         public_host=os.getenv("PUBLIC_HOST", "localhost"),
-        services_base_dir=os.getenv("SERVICES_BASE_DIR", "/opt/services").rstrip("/"),
-        videototem_compose_dir=os.getenv(
-            "VIDEOTOTEM_COMPOSE_DIR", "/opt/services/MultiTotemVideo"
-        ).rstrip("/"),
-        orthanc_container=os.getenv("ORTHANC_CONTAINER", "orthanc"),
-        recetas_container=os.getenv("RECETAS_CONTAINER", "recetas_app"),
-        ekg_container=os.getenv("EKG_CONTAINER", "ekg_manager"),
-        recetas_db_path=os.getenv("RECETAS_DB_PATH", "/app/data/recetas.db"),
-        ekg_db_path=os.getenv("EKG_DB_PATH", "/app/data/ekg.db"),
+        services_base_dir=services_base_dir,
+        services_file=os.getenv("SERVICES_FILE", "services.yaml"),
         db_path=os.getenv("DB_PATH", "data/server_manager.db"),
         serve_frontend=_bool("SERVE_FRONTEND", True),
         frontend_dir=os.getenv("FRONTEND_DIR", str(REPO_DIR / "frontend")),
         enable_docs=_bool("ENABLE_API_DOCS", False),
-        timezone=os.getenv("TZ", "America/Costa_Rica"),
+        timezone=os.getenv("TZ", "UTC"),
     )
 
 

@@ -11,6 +11,7 @@ from ..crypto import secret_matches
 from ..database import get_db_connection, log_activity, update_last_login
 from ..ratelimit import login_limiter, verify_limiter
 from ..remote import verify_system_user
+from ..services import get_services
 from ..security import create_token
 
 router = APIRouter(prefix="/api")
@@ -88,7 +89,7 @@ def verify_service_auth(
     ):
         raise HTTPException(status_code=http_status.HTTP_401_UNAUTHORIZED, detail="Token de servicio inválido")
 
-    if data.service not in ('recetas', 'ekg', 'orthanc', 'videototem'):
+    if data.service not in get_services():
         raise HTTPException(status_code=400, detail="Servicio no válido")
 
     limiter_key = f"verify:{request.client.host if request.client else 'unknown'}"

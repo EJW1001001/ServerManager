@@ -1,6 +1,7 @@
 """APT, Docker image and Git repository updates."""
 import json
 import re
+import shlex
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
@@ -10,6 +11,7 @@ from ..database import (
 )
 from ..remote import run_remote_command
 from ..security import get_current_user, require_admin
+from ..services import get_services
 from ..validators import is_safe_name
 
 router = APIRouter(prefix="/api")
@@ -21,20 +23,9 @@ router = APIRouter(prefix="/api")
 IMAGE_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_./:@-]{0,254}$")
 
 
-def _service_compose() -> dict:
-    return {'videototem': settings.videototem_compose_dir}
-
-
-def _standalone_containers() -> dict:
-    return {
-        'orthanc': settings.orthanc_container,
-        'recetas': settings.recetas_container,
-        'ekg': settings.ekg_container,
-    }
-
-
 def _find_git_repos() -> list[dict]:
-    res = run_remote_command(f"find {settings.services_base_dir} -maxdepth 2 -name '.git' -type d")
+    base = shlex.quote(settings.services_base_dir)
+    res = run_remote_command(f"find {base} -maxdepth 2 -name '.git' -type d")
     repos = []
     for line in res['stdout'].splitlines():
         if line.strip():
@@ -106,29 +97,31 @@ def os_clean(request: Request, user: dict = Depends(require_admin)):
 def docker_update(request: Request, user: dict = Depends(require_admin)):
     results = []
 
-    # Compose-based stacks
-    for name, compose_path in _service_compose().items():
-        pull = run_remote_command(f"docker compose -f {compose_path}/docker-compose.yml pull 2>&1", timeout=600)
-        up = run_remote_command(f"docker compose -f {compose_path}/docker-compose.yml up -d 2>&1", timeout=300)
-        results.append({
-            'service': name,
-            'type': 'compose',
-            'pull_exit_code': pull['exit_code'],
-            'pull_stdout': pull['stdout'],
-            'pull_stderr': pull['stderr'],
-            'up_exit_code': up['exit_code'],
-            'up_stdout': up['stdout'],
-            'up_stderr': up['stderr'],
-        })
+    for name, svc in get_services().items():
+        if svc.type == 'compose':
+            compose = shlex.quote(svc.compose_file)
+            pull = run_remote_command(f"docker compose -f {compose} pull 2>&1", timeout=600)
+            up = run_remote_command(f"docker compose -f {compose} up -d 2>&1", timeout=300)
+            results.append({
+                'service': name,
+                'type': 'compose',
+                'pull_exit_code': pull['exit_code'],
+                'pull_stdout': pull['stdout'],
+                'pull_stderr': pull['stderr'],
+                'up_exit_code': up['exit_code'],
+                'up_stdout': up['stdout'],
+                'up_stderr': up['stderr'],
+            })
+            continue
 
-    # Standalone containers: pull current image and recreate
-    for name, container in _standalone_containers().items():
+        # Standalone containers: pull current image and restart
+        container = shlex.quote(svc.container)
         inspect = run_remote_command(f"docker inspect -f '{{{{.Config.Image}}}}' {container} 2>/dev/null")
         image = inspect['stdout'].strip()
         if not image or not IMAGE_RE.match(image):
-            results.append({'service': name, 'type': 'container', 'error': f'Contenedor {container} no encontrado'})
+            results.append({'service': name, 'type': 'container', 'error': f'Contenedor {svc.container} no encontrado'})
             continue
-        pull = run_remote_command(f"docker pull {image} 2>&1", timeout=600)
+        pull = run_remote_command(f"docker pull {shlex.quote(image)} 2>&1", timeout=600)
         restart = run_remote_command(f"docker restart {container} 2>&1", timeout=120)
         results.append({
             'service': name,
@@ -159,7 +152,7 @@ def git_pull(repo_name: str, request: Request, user: dict = Depends(require_admi
     if not is_safe_name(repo_name):
         raise HTTPException(status_code=400, detail="Invalid repo name")
         
-    path = f"{settings.services_base_dir}/{repo_name}"
+    path = shlex.quote(f"{settings.services_base_dir}/{repo_name}")
     cmd = f"cd {path} && git pull"
     res = run_remote_command(cmd)
     
@@ -176,10 +169,10 @@ def git_push(repo_name: str, request: Request, user: dict = Depends(require_admi
     if not is_safe_name(repo_name):
         raise HTTPException(status_code=400, detail="Invalid repo name")
         
-    path = f"{settings.services_base_dir}/{repo_name}"
+    path = shlex.quote(f"{settings.services_base_dir}/{repo_name}")
     # Only stage already-tracked files (git add -u) so that local databases,
     # .env files or other untracked artefacts are never committed by accident.
-    cmd = f"cd {path} && git add -u && git commit -m 'Actualización vía ServerManager'; git push"
+    cmd = f"cd {path} && git add -u && git commit -m 'Update via ServerManager'; git push"
     res = run_remote_command(cmd)
     
     log_activity(user.get('username', '?'), 'GIT_PUSH', f'repo={repo_name}', request.client.host if request.client else None)

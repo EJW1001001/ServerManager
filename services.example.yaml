@@ -1,0 +1,61 @@
+# ─── Managed services ───
+# Copy this file to services.yaml (or point SERVICES_FILE at your own file)
+# and describe the applications this panel should manage. Each entry becomes
+# a tab in the UI and a target for start/stop/restart, schedules and updates.
+#
+# Fields
+#   id               unique key: lowercase letters, digits and "-"
+#   name             label shown in the UI
+#   type             "container" (a single docker container) or
+#                    "compose"   (a docker compose stack)
+#   container        container name             (required when type = container)
+#   compose_file     absolute path on the host  (required when type = compose)
+#   description      optional one-line description
+#   icon             optional emoji for the tab
+#   git_repo         optional directory under SERVICES_BASE_DIR with the app's
+#                    git checkout (enables Pull/Push buttons)
+#   user_db          optional absolute path, as seen by the panel, of a SQLite
+#                    database with a `users` table (username, password,
+#                    created_at). Enables the "service users" management.
+#   protected_users  optional usernames in user_db that cannot be deleted
+#   links            optional list of {label, port} or {label, url}; a port is
+#                    turned into http://PUBLIC_HOST:<port>
+#
+# A JSON file with the same structure ({"services": [...]}) also works.
+
+services:
+  - id: dicom-server
+    name: DICOM Server
+    description: Medical imaging archive (Orthanc) running as a single container
+    icon: "🩻"
+    type: container
+    container: dicom-server
+    links:
+      - label: Web UI
+        port: 8042
+
+  - id: web-app
+    name: Web App
+    description: Example web application that stores its users in SQLite
+    icon: "🌐"
+    type: container
+    container: web-app
+    git_repo: web-app
+    user_db: /app/apps-data/web-app.db
+    protected_users: [admin]
+    links:
+      - label: Web UI
+        port: 4001
+
+  - id: media-stack
+    name: Media Stack
+    description: Multi-container application managed with docker compose
+    icon: "📺"
+    type: compose
+    compose_file: /opt/services/media-stack/docker-compose.yml
+    git_repo: media-stack
+    links:
+      - label: Frontend
+        port: 7070
+      - label: API
+        port: 8000

@@ -23,3 +23,6 @@ data/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Deployment-specific list of managed services (see services.example.yaml)
+services.yaml

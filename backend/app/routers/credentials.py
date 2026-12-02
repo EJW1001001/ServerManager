@@ -13,6 +13,7 @@ from ..database import (
     get_db_connection,
     log_activity,
 )
+from ..services import get_services
 from ..security import require_admin
 
 router = APIRouter(prefix="/api")
@@ -33,7 +34,7 @@ class ServiceCredentialUpdate(BaseModel):
 
 @router.get('/service-credentials/{service}')
 def get_service_credentials(service: str, user: dict = Depends(require_admin)):
-    if service not in ('orthanc', 'recetas', 'ekg', 'videototem'):
+    if service not in get_services():
         raise HTTPException(status_code=400, detail="Servicio no válido")
         
     conn = get_db_connection()
@@ -56,7 +57,7 @@ def get_service_credentials(service: str, user: dict = Depends(require_admin)):
 
 @router.post('/service-credentials')
 def create_service_credential(data: ServiceCredentialCreate, request: Request, user: dict = Depends(require_admin)):
-    if data.service not in ('orthanc', 'recetas', 'ekg', 'videototem'):
+    if data.service not in get_services():
         raise HTTPException(status_code=400, detail="Servicio no válido")
         
     conn = get_db_connection()

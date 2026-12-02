@@ -10,6 +10,7 @@ outputs is returned instead, so the panel can be started and tested without a
 real server.
 """
 import json
+import re
 
 import paramiko
 
@@ -34,19 +35,45 @@ def _ssh_client() -> paramiko.SSHClient:
 
 
 # ─── Mock backend (REMOTE_MODE=mock) ───
+# Canned data that matches services.example.yaml, so the demo shows a mix of
+# running/stopped containers and a compose stack.
 
 _MOCK_CONTAINERS = [
-    {"ID": "a1b2c3d4e5f6", "Names": "orthanc", "Image": "orthancteam/orthanc", "State": "running", "Status": "Up 2 hours", "Ports": "0.0.0.0:8042->8042/tcp"},
-    {"ID": "b2c3d4e5f6a1", "Names": "recetas_app", "Image": "recetas:latest", "State": "running", "Status": "Up 2 hours", "Ports": "0.0.0.0:4001->3000/tcp"},
-    {"ID": "c3d4e5f6a1b2", "Names": "ekg_manager", "Image": "ekg-manager:latest", "State": "exited", "Status": "Exited (0) 1 hour ago", "Ports": ""},
+    {"ID": "a1b2c3d4e5f6", "Names": "dicom-server", "Image": "orthancteam/orthanc:latest", "State": "running", "Status": "Up 2 hours", "Ports": "0.0.0.0:8042->8042/tcp"},
+    {"ID": "b2c3d4e5f6a1", "Names": "web-app", "Image": "example/web-app:latest", "State": "exited", "Status": "Exited (0) 1 hour ago", "Ports": ""},
+    {"ID": "c3d4e5f6a1b2", "Names": "media-stack-web-1", "Image": "nginx:stable", "State": "running", "Status": "Up 3 hours", "Ports": "0.0.0.0:7070->80/tcp"},
+    {"ID": "d4e5f6a1b2c3", "Names": "media-stack-db-1", "Image": "postgres:16", "State": "running", "Status": "Up 3 hours", "Ports": "5432/tcp"},
 ]
+_MOCK_RUNNING = {c["Names"] for c in _MOCK_CONTAINERS if c["State"] == "running"}
+_MOCK_FILTER_RE = re.compile(r"name=\^/([A-Za-z0-9_.-]+)\$")
 
 
 def _mock_command(command: str) -> dict:
     if command.startswith("docker ps -a"):
         return _result("\n".join(json.dumps(c) for c in _MOCK_CONTAINERS))
     if command.startswith("docker ps --filter"):
-        return _result("Up 2 hours" if "ekg" not in command else "")
+        match = _MOCK_FILTER_RE.search(command)
+        name = match.group(1) if match else ""
+        return _result("Up 2 hours" if name in _MOCK_RUNNING else "")
+    if command.startswith("docker compose -f") and " ps " in command:
+        stack = [c for c in _MOCK_CONTAINERS if c["Names"].startswith("media-stack-")]
+        if "status=running" in command:
+            return _result("\n".join(c["Names"] for c in stack if c["State"] == "running"))
+        return _result("\n".join(f"{c['Names']}|{c['Status']}" for c in stack))
+    if command.startswith("docker inspect") and "-f" not in command.split():
+        name = command.split()[-1].strip("'")
+        container = next((c for c in _MOCK_CONTAINERS if c["Names"] == name), None)
+        if not container:
+            return _result(stderr=f"Error: No such object: {name}", exit_code=1)
+        return _result(json.dumps([{
+            "State": {"Status": container["State"]},
+            "Config": {"Image": container["Image"]},
+            "NetworkSettings": {"Networks": {"bridge": {"IPAddress": "172.17.0.2", "Gateway": "172.17.0.1"}}, "Ports": {}},
+            "Mounts": [{"Source": f"/var/lib/docker/volumes/{name}-data/_data", "Destination": "/data", "Mode": "", "RW": True}],
+        }]))
+    if command.startswith("docker"):
+        # start/stop/restart/compose up etc. succeed silently in the demo
+        return _result("")
     if command == "hostname":
         return _result("demo-server")
     if command == "uptime":
@@ -65,13 +92,15 @@ def _mock_command(command: str) -> dict:
     if command.startswith("lsblk"):
         return _result(json.dumps({"blockdevices": [{"name": "sda", "size": "100G", "type": "disk"}]}))
     if command.startswith("ip -j addr"):
-        return _result(json.dumps([{"ifname": "lo", "addr_info": [{"local": "127.0.0.1", "prefixlen": 8}]}]))
+        return _result(json.dumps([
+            {"ifname": "lo", "mtu": 65536, "flags": ["LOOPBACK", "UP"], "addr_info": [{"local": "127.0.0.1", "prefixlen": 8}]},
+            {"ifname": "eth0", "mtu": 1500, "flags": ["BROADCAST", "UP"], "addr_info": [{"local": "192.0.2.10", "prefixlen": 24}]},
+        ]))
     if command == "cat /etc/passwd":
         return _result("demo:x:1000:1000:Demo:/home/demo:/bin/bash")
-    if command.startswith("grep -w '^demo'"):
-        return _result("demo:x:1000:1000:Demo:/home/demo:/bin/bash")
-    if command.startswith("grep -w"):
-        return _result("", exit_code=1)
+    if command.startswith("getent passwd"):
+        user = command.split()[-1].strip("'")
+        return _result("demo:x:1000:1000:Demo:/home/demo:/bin/bash") if user == "demo" else _result("", exit_code=2)
     return _result("")
 
 

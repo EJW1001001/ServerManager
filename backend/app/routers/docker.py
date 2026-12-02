@@ -1,5 +1,6 @@
 """Docker containers, images, volumes and networks on the managed host."""
 import json
+import shlex
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
@@ -21,11 +22,7 @@ def get_docker_containers(user: dict = Depends(get_current_user)):
     for line in res['stdout'].splitlines():
         if line.strip():
             try:
-                container = json.loads(line)
-                if 'Ports' in container and container['Ports']:
-                    ports_list = [p for p in container['Ports'].split(', ') if '30000-30100' not in p]
-                    container['Ports'] = ', '.join(ports_list)
-                containers.append(container)
+                containers.append(json.loads(line))
             except Exception:
                 pass
     return containers
@@ -38,7 +35,8 @@ def control_container(container_id: str, action: str, request: Request, user: di
     if not is_safe_name(container_id):
         raise HTTPException(status_code=400, detail="ID o nombre de contenedor inválido")
     
-    cmd = f"docker {action if action != 'remove' else 'rm -f'} {container_id}"
+    docker_action = {'start': 'start', 'stop': 'stop', 'restart': 'restart', 'remove': 'rm -f'}[action]
+    cmd = f"docker {docker_action} {shlex.quote(container_id)}"
     res = run_remote_command(cmd)
     
     log_activity(user.get('username', '?'), f'DOCKER_{action.upper()}', f'container={container_id}', request.client.host if request.client else None)
@@ -58,7 +56,7 @@ def get_container_logs(container_id: str, tail: int = 200, user: dict = Depends(
     if tail < 1 or tail > 5000:
         raise HTTPException(status_code=400, detail="El límite de logs debe estar entre 1 y 5000 líneas")
 
-    res = run_remote_command(f"docker logs --tail {int(tail)} {container_id} 2>&1")
+    res = run_remote_command(f"docker logs --tail {int(tail)} {shlex.quote(container_id)} 2>&1")
     logs = res['stdout']
     if res['stderr']:
         logs += "\n" + res['stderr']
@@ -83,7 +81,7 @@ def remove_image(image_id: str, request: Request, user: dict = Depends(require_a
     if not is_safe_name(image_id):
         raise HTTPException(status_code=400, detail="ID de imagen inválido")
         
-    res = run_remote_command(f"docker rmi -f {image_id}")
+    res = run_remote_command(f"docker rmi -f {shlex.quote(image_id)}")
     log_activity(user.get('username', '?'), 'DOCKER_IMAGE_REMOVE', f'image={image_id}', request.client.host if request.client else None)
     return {
         'exit_code': res['exit_code'],
@@ -110,7 +108,7 @@ def remove_volume(volume_name: str, request: Request, user: dict = Depends(requi
     if not is_safe_name(volume_name):
         raise HTTPException(status_code=400, detail="Nombre de volumen inválido")
         
-    res = run_remote_command(f"docker volume rm -f {volume_name}")
+    res = run_remote_command(f"docker volume rm -f {shlex.quote(volume_name)}")
     log_activity(user.get('username', '?'), 'DOCKER_VOLUME_REMOVE', f'volume={volume_name}', request.client.host if request.client else None)
     return {
         'exit_code': res['exit_code'],
@@ -137,7 +135,7 @@ def inspect_container(container_name: str, user: dict = Depends(get_current_user
     if not is_safe_name(container_name):
         raise HTTPException(status_code=400, detail="Nombre de contenedor no válido")
         
-    res = run_remote_command(f"docker inspect {container_name}")
+    res = run_remote_command(f"docker inspect {shlex.quote(container_name)}")
     if res['exit_code'] != 0 or not res['stdout']:
         raise HTTPException(status_code=404, detail=f"Contenedor {container_name} no encontrado")
         
@@ -166,15 +164,7 @@ def inspect_container(container_name: str, user: dict = Depends(get_current_user
             
         # Ports
         ports = []
-        for port_proto, bindings in network_settings.get('Ports', {}).items():
-            # Filter out passive FTP range from the visualizer
-            try:
-                port_num = int(port_proto.split('/')[0])
-                if 30000 <= port_num <= 30100:
-                    continue
-            except Exception:
-                pass
-                
+        for port_proto, bindings in (network_settings.get('Ports') or {}).items():
             host_ports = []
             if bindings:
                 for b in bindings:

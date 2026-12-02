@@ -16,6 +16,7 @@ from fastapi.staticfiles import StaticFiles
 from . import scheduler
 from .config import settings
 from .database import init_db
+from .services import get_services
 from .routers import (
     auth,
     credentials,
@@ -36,6 +37,7 @@ if hasattr(time, "tzset"):
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    get_services()  # fail fast on an invalid services file
     init_db()
     scheduler.start()
     yield

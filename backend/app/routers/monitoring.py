@@ -18,16 +18,20 @@ def get_system_stats(user: dict = Depends(get_current_user)):
     res_mem = run_remote_command("free -m | grep Mem | awk '{print $3/$2 * 100.0}'")
     mem_usage = 0.0
     if res_mem['stdout']:
-        try: mem_usage = float(res_mem['stdout'])
-        except: pass
+        try:
+            mem_usage = float(res_mem['stdout'])
+        except ValueError:
+            pass
     
     # CPU
     # top -bn1 format varies slightly, typical user+sys sum:
     res_cpu = run_remote_command("top -bn1 | grep 'Cpu(s)' | awk '{print 100 - $8}'")
     cpu_usage = 0.0
     if res_cpu['stdout']:
-        try: cpu_usage = float(res_cpu['stdout'])
-        except: pass
+        try:
+            cpu_usage = float(res_cpu['stdout'])
+        except ValueError:
+            pass
         
     return {'cpu_percent': round(cpu_usage, 1), 'ram_percent': round(mem_usage, 1)}
 
@@ -55,8 +59,9 @@ def get_processes(user: dict = Depends(get_current_user)):
 
 @router.post('/monitoring/processes/kill/{pid}')
 def kill_process(pid: str, request: Request, user: dict = Depends(require_admin)):
-    if not pid.isdigit():
+    if not pid.isdigit() or not 1 < int(pid) < 2**22:
         raise HTTPException(status_code=400, detail="PID no válido")
+    pid = str(int(pid))  # normalised, digits only
 
     # Get process name for logging before killing
     name_res = run_remote_command(f"ps -p {pid} -o comm= 2>/dev/null || echo 'unknown'")

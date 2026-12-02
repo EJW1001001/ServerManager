@@ -1,5 +1,6 @@
 """Health, service metadata, dashboard, storage and host reboot."""
 import json
+import shlex
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi import status as http_status
@@ -10,6 +11,16 @@ from ..database import (
 )
 from ..remote import run_remote_command
 from ..security import get_current_user, require_admin
+from ..services import (
+    InvalidActionError,
+    ManagedService,
+    UnknownServiceError,
+    build_service_command,
+    compose_ps_command,
+    container_status_command,
+    get_service,
+    get_services,
+)
 from ..validators import is_safe_name
 
 router = APIRouter(prefix="/api")
@@ -19,84 +30,77 @@ def health():
     return {'status': 'ok'}
 
 
-def _url(port: int) -> str:
-    return f"http://{settings.public_host}:{port}"
-
-
 @router.get('/services/config')
 def get_services_config(user: dict = Depends(get_current_user)):
     """Deployment-specific service metadata consumed by the frontend."""
     return {
         'public_host': settings.public_host,
-        'orthanc': {
-            'name': 'Orthanc DICOM',
-            'url': _url(8042),
-            'container': settings.orthanc_container,
-        },
-        'recetas': {
-            'name': 'Recetas App',
-            'url': _url(4001),
-            'container': settings.recetas_container,
-        },
-        'ekg': {
-            'name': 'Electrocardiogramas',
-            'url': _url(4000),
-            'container': settings.ekg_container,
-        },
-        'videototem': {
-            'name': 'VideoTotem',
-            'url': _url(7070),
-            'studio_url': _url(3001),
-            'api_url': _url(8000),
-            'compose_path': settings.videototem_compose_dir,
-        },
+        'services': [svc.public_dict(settings.public_host) for svc in get_services().values()],
     }
+
+
+# ─── Service status ───
+
+def _container_status(svc: ManagedService) -> dict:
+    res = run_remote_command(container_status_command(svc.container))
+    is_up = (res['stdout'] or '').strip().startswith('Up')
+    return {
+        'type': 'container',
+        'status': 'active' if is_up else 'inactive',
+        'exit_code': res['exit_code'],
+        'error': res['stderr'],
+    }
+
+
+def _compose_status(svc: ManagedService) -> dict:
+    all_res = run_remote_command(compose_ps_command(svc.compose_file))
+    running_res = run_remote_command(compose_ps_command(svc.compose_file, running_only=True))
+
+    all_services = []
+    for line in (all_res['stdout'] or '').splitlines():
+        if '|' in line:
+            name, status = line.split('|', 1)
+            all_services.append({'name': name.strip(), 'status': status.strip()})
+    running = [s.strip() for s in (running_res['stdout'] or '').splitlines() if s.strip()]
+
+    if not all_services:
+        status = 'unknown'
+    elif not running:
+        status = 'inactive'
+    elif len(running) == len(all_services):
+        status = 'active'
+    else:
+        status = 'partial'
+    return {
+        'type': 'compose',
+        'status': status,
+        'running_services': running,
+        'all_services': all_services,
+        'exit_code': all_res['exit_code'],
+        'error': all_res['stderr'],
+    }
+
+
+def service_status(svc: ManagedService) -> dict:
+    return _container_status(svc) if svc.type == 'container' else _compose_status(svc)
+
+
+@router.get('/services/{service_id}/status')
+def get_service_status(service_id: str, user: dict = Depends(get_current_user)):
+    svc = get_service(service_id)
+    if svc is None:
+        raise HTTPException(status_code=http_status.HTTP_404_NOT_FOUND, detail='Service not found')
+    return service_status(svc)
 
 
 # ─── Dashboard ───
 
 @router.get('/dashboard')
 def dashboard_status(user: dict = Depends(get_current_user)):
-    # Orthanc: check via Docker
-    orthanc = run_remote_command(f'docker ps --filter name=^/{settings.orthanc_container}$ --format "{{{{.Status}}}}" 2>/dev/null')
-    status = orthanc['stdout'].strip() if orthanc['stdout'] else ''
-    orthanc['stdout'] = 'active' if status.startswith('Up') else 'inactive'
-    
-    # Recetas: check via Docker
-    recetas = run_remote_command(f'docker ps --filter name=^/{settings.recetas_container}$ --format "{{{{.Status}}}}" 2>/dev/null')
-    recetas_status = recetas['stdout'].strip() if recetas['stdout'] else ''
-    recetas['stdout'] = 'active' if recetas_status.startswith('Up') else 'inactive'
-
-    # EKG: check via Docker
-    ekg = run_remote_command(f'docker ps --filter name=^/{settings.ekg_container}$ --format "{{{{.Status}}}}" 2>/dev/null')
-    ekg_status = ekg['stdout'].strip() if ekg['stdout'] else ''
-    ekg['stdout'] = 'active' if ekg_status.startswith('Up') else 'inactive'
-
-    # VideoTotem: check all containers, not just running ones
-    compose_file = f'{settings.videototem_compose_dir}/docker-compose.yml'
-    video_all = run_remote_command(
-        f'docker compose -f {compose_file} ps '
-        '--format "{{.Name}}|{{.Status}}" 2>/dev/null'
-    )
-    video_running = run_remote_command(
-        f'docker compose -f {compose_file} ps '
-        '--filter status=running --format "{{.Name}}" 2>/dev/null'
-    )
-
     uptime = run_remote_command('uptime')
     hostname = run_remote_command('hostname')
     memory = run_remote_command("free -h | awk 'NR==2{printf \"%s/%s (%.1f%%)\", $3,$2,$3/$2*100}'")
     cpu = run_remote_command("top -bn1 | grep 'Cpu(s)' | awk '{printf \"%.1f%%\", $2+$4}'")
-
-    # Parse VideoTotem services
-    all_services = []
-    if video_all['stdout']:
-        for line in video_all['stdout'].splitlines():
-            if '|' in line:
-                name, status = line.split('|', 1)
-                all_services.append({'name': name.strip(), 'status': status.strip()})
-
-    running_services = [s.strip() for s in video_running['stdout'].splitlines() if s.strip()]
 
     return {
         'server': {
@@ -106,64 +110,29 @@ def dashboard_status(user: dict = Depends(get_current_user)):
             'memory': memory['stdout'] or 'N/A',
             'cpu': cpu['stdout'] or 'N/A',
         },
-        'recetas': {
-            'status': recetas['stdout'].strip() if recetas['stdout'] else 'unknown',
-            'exit_code': recetas['exit_code'],
-            'error': recetas['stderr'],
-        },
-        'orthanc': {
-            'status': orthanc['stdout'].strip() if orthanc['stdout'] else 'unknown',
-            'exit_code': orthanc['exit_code'],
-            'error': orthanc['stderr'],
-        },
-        'ekg': {
-            'status': ekg['stdout'].strip() if ekg['stdout'] else 'unknown',
-            'exit_code': ekg['exit_code'],
-            'error': ekg['stderr'],
-        },
-        'videoTotem': {
-            'running_services': running_services,
-            'all_services': all_services,
-            'raw': video_all['stdout'],
-            'error': video_all['stderr'],
-            'exit_code': video_all['exit_code'],
-        },
+        'services': {sid: service_status(svc) for sid, svc in get_services().items()},
     }
-
-
-def build_service_command(service: str, action: str) -> str:
-    """Map a (service, action) pair to a fixed docker command. No user input is interpolated."""
-    containers = {
-        'orthanc': settings.orthanc_container,
-        'recetas': settings.recetas_container,
-        'ekg': settings.ekg_container,
-    }
-    if service in containers:
-        return f'docker {action} {containers[service]}'
-
-    if service == 'videototem':
-        compose_file = f'{settings.videototem_compose_dir}/docker-compose.yml'
-        compose_action = {'restart': 'restart', 'start': 'up -d', 'stop': 'stop'}[action]
-        return f'docker compose -f {compose_file} {compose_action}'
-
-    raise HTTPException(status_code=http_status.HTTP_404_NOT_FOUND, detail='Service not found')
 
 
 @router.post('/service/{service}/{action}')
 def control_service(service: str, action: str, request: Request, user: dict = Depends(require_admin)):
-    if action not in {'start', 'stop', 'restart'}:
+    # build_service_command re-validates both values itself (defense in depth)
+    try:
+        command = build_service_command(service, action)
+    except InvalidActionError:
         raise HTTPException(status_code=http_status.HTTP_400_BAD_REQUEST, detail='Invalid action')
+    except UnknownServiceError:
+        raise HTTPException(status_code=http_status.HTTP_404_NOT_FOUND, detail='Service not found')
 
-    command = build_service_command(service, action)
     result = run_remote_command(command)
-    
+
     log_activity(
         user.get('username', '?'),
         f'SERVICE_{action.upper()}',
         f'service={service} exit_code={result["exit_code"]}',
         request.client.host if request.client else None
     )
-    
+
     return {
         'service': service,
         'action': action,
@@ -227,7 +196,7 @@ def storage_health(user: dict = Depends(get_current_user)):
     for dev in disks:
         if not is_safe_name(dev):
             continue
-        res = run_remote_command(f"smartctl -a -j /dev/{dev} 2>/dev/null")
+        res = run_remote_command(f"smartctl -a -j {shlex.quote('/dev/' + dev)} 2>/dev/null")
         if res['exit_code'] not in (0, 4):
             results.append({'device': dev, 'passed': None, 'error': res['stderr'][:200]})
             continue

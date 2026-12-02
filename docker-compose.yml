@@ -8,11 +8,11 @@ services:
     env_file:
       - .env
     environment:
-      - TZ=America/Costa_Rica
+      - SERVICES_FILE=/app/services.yaml
     volumes:
       - ./data:/app/data
-      # SQLite databases of the managed apps (used by "Usuarios de servicios").
-      # Set the host paths in .env; see .env.example.
-      - ${RECETAS_DB_HOST_PATH:-./data/external/recetas.db}:/app/data/recetas.db
-      - ${EKG_DB_HOST_PATH:-./data/external/ekg.db}:/app/data/ekg.db
+      # List of managed services (copy services.example.yaml to services.yaml)
+      - ./services.yaml:/app/services.yaml:ro
+      # SQLite databases of managed apps referenced by `user_db` in services.yaml
+      - ${APPS_DATA_DIR:-./data/apps}:/app/apps-data
     restart: unless-stopped

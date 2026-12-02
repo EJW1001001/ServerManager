@@ -16,6 +16,7 @@ RUN pip install --no-cache-dir -r backend/requirements.txt
 
 COPY backend/ ./backend/
 COPY frontend/ ./frontend/
+COPY services.example.yaml ./services.example.yaml
 
 ENV FRONTEND_DIR=/app/frontend \
     DB_PATH=/app/data/server_manager.db \

@@ -5,3 +5,4 @@ python-jose[cryptography]==3.4.0
 paramiko==3.5.1
 apscheduler==3.11.0
 cryptography==50.0.2
+PyYAML==6.0.2

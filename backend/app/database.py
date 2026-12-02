@@ -1,13 +1,14 @@
 """SQLite persistence for the panel: users, activity log, credentials, schedules."""
 import os
 import re
+import shlex
 import sqlite3
 
 from .config import settings
 from .crypto import encrypt_secret, is_encrypted
 from .remote import run_remote_command
 
-USERNAME_RE = re.compile(r"^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$")
+USERNAME_RE = re.compile(r"^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,31}$")
 
 
 def init_db():
@@ -129,10 +130,10 @@ def get_system_user_info(username: str) -> dict | None:
     if not USERNAME_RE.match(username):
         return None
 
-    res = run_remote_command(f"grep -w '^{username}' /etc/passwd")
+    res = run_remote_command(f"getent passwd {shlex.quote(username)}")
     if res['exit_code'] == 0 and res['stdout']:
-        parts = res['stdout'].split(':')
-        if len(parts) >= 7:
+        parts = res['stdout'].splitlines()[0].split(':')
+        if len(parts) >= 7 and parts[0] == username:
             return {
                 'username': parts[0],
                 'uid': int(parts[2]),

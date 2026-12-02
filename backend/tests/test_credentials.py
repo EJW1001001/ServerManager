@@ -4,7 +4,7 @@ from app.database import get_db_connection, init_db
 
 from .conftest import auth_header
 
-SERVICE = "ekg"
+SERVICE = "web-app"
 
 
 def _stored_password(cred_id: int) -> str:
