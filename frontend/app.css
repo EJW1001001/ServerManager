@@ -627,12 +627,12 @@ body {
   flex-shrink: 0;
 }
 
-.service-icon.orthanc {
+.service-icon.type-container {
   background: rgba(16, 185, 129, 0.1);
   border: 1px solid rgba(16, 185, 129, 0.15);
 }
 
-.service-icon.videototem {
+.service-icon.type-compose {
   background: rgba(99, 102, 241, 0.1);
   border: 1px solid rgba(99, 102, 241, 0.15);
 }
@@ -1323,7 +1323,7 @@ body {
   }
 }
 
-/* ─── Table Compact (VideoTotem mini-table) ─── */
+/* ─── Table Compact (compose stack mini-table) ─── */
 .table-compact th,
 .table-compact td {
   padding: 5px 8px;
@@ -1333,16 +1333,6 @@ body {
   margin-top: 6px;
   border-radius: var(--radius-sm);
   overflow: hidden;
-}
-
-/* ─── Videototem service table toggle ─── */
-#videototem-services-table {
-  margin-top: 8px;
-  border-radius: var(--radius-sm);
-  overflow: hidden;
-  border: 1px solid var(--border);
-  max-height: 180px;
-  overflow-y: auto;
 }
 
 /* ─── User Modal ─── */

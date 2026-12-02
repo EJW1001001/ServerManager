@@ -23,22 +23,8 @@
           <span class="nav-icon">📊</span>
           <span class="nav-label">Resumen & Hardware</span>
         </button>
-        <button class="nav-item" data-target="tab-orthanc" id="nav-btn-orthanc">
-          <span class="nav-icon">🩺</span>
-          <span class="nav-label">Servicio Orthanc</span>
-        </button>
-        <button class="nav-item" data-target="tab-recetas" id="nav-btn-recetas">
-          <span class="nav-icon">🏷️</span>
-          <span class="nav-label">Servicio Recetas</span>
-        </button>
-        <button class="nav-item" data-target="tab-ekg" id="nav-btn-ekg">
-          <span class="nav-icon">💓</span>
-          <span class="nav-label">Servicio Electrocardiogramas</span>
-        </button>
-        <button class="nav-item" data-target="tab-videototem" id="nav-btn-videototem">
-          <span class="nav-icon">📺</span>
-          <span class="nav-label">Servicio VideoTotem</span>
-        </button>
+        <!-- One entry per managed service, rendered from GET /api/services/config -->
+        <div id="service-nav"></div>
         <button class="nav-item" data-target="tab-usuarios" id="nav-btn-usuarios">
           <span class="nav-icon">👥</span>
           <span class="nav-label">Usuarios del Panel</span>
@@ -237,336 +223,8 @@
           </div>
         </div>
 
-        <!-- ═══════ Tab: Servicio Orthanc ═══════ -->
-        <div id="tab-orthanc" class="tab-pane hidden hidden-auth">
-          <div class="dashboard-grid">
-            
-            <!-- Card: Control y Estado -->
-            <article class="card">
-              <div class="card-title"><span class="icon">🩺</span> Servicio Orthanc</div>
-              <div class="service-item" style="margin-top: 10px;">
-                <div class="service-info">
-                  <div class="service-icon orthanc">🩺</div>
-                  <div>
-                    <div class="service-name" style="font-size: 1.1rem;">Servidor DICOM</div>
-                    <div class="service-detail">Visualizador y almacenamiento médico</div>
-                  </div>
-                </div>
-                <div id="orthanc-badge-tab"></div>
-              </div>
-              <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; margin-top: 20px;">
-                <!-- Control Panel -->
-                <div class="card" style="padding: 16px; background: rgba(0,0,0,0.2);">
-                  <h4 style="margin-top:0; font-size: 0.95rem; color: #a0aabf; margin-bottom: 12px;">Control Principal</h4>
-                  <div style="display: flex; flex-wrap: wrap; gap: 8px;">
-                    <button class="btn btn-success" id="btn-orthanc-start" onclick="runContainerAction('orthanc', 'start')">▶ Iniciar</button>
-                    <button class="btn btn-warning" id="btn-orthanc-restart" onclick="runContainerAction('orthanc', 'restart')">🔄 Reiniciar</button>
-                    <button class="btn btn-danger" id="btn-orthanc-stop" onclick="runContainerAction('orthanc', 'stop')">⏹ Detener</button>
-                    <button class="btn btn-secondary" onclick="openLogsModal('orthanc', 'Orthanc')">📋 Logs</button>
-                  </div>
-                </div>
-
-                <!-- Automation Panel -->
-                <div class="card" style="padding: 16px; background: rgba(0,0,0,0.2);">
-                  <h4 style="margin-top:0; font-size: 0.95rem; color: #a0aabf; margin-bottom: 12px;">Automatización</h4>
-                  <div style="display: flex; flex-wrap: wrap; gap: 8px;">
-                    <button class="btn btn-secondary" onclick="openScheduleModal('orthanc')">⏱️ Programar Horarios</button>
-                  </div>
-                  <div id="inline-schedules-orthanc" style="margin-top: 12px; font-size: 0.85rem;"></div>
-                </div>
-              </div>
-            </article>
-
-            <!-- Card: Información técnica Docker -->
-            <article class="card" id="inspect-orthanc">
-              <div class="card-title"><span class="icon">🐳</span> Detalles de Red y Docker</div>
-              <div class="inspect-container-info">
-                <p class="text-muted" style="text-align:center;padding:20px;">Cargando detalles de Docker...</p>
-              </div>
-            </article>
-
-            <!-- Card: Gestor de Credenciales -->
-            <article class="card">
-              <div class="table-header-tools">
-                <h3>🔑 Credenciales de Acceso</h3>
-                <button class="btn btn-primary btn-sm" onclick="openCredModal('orthanc')">+ Nueva Credencial</button>
-              </div>
-              <div class="table-responsive" style="margin-top: 12px;">
-                <table class="table-premium table-compact">
-                  <thead>
-                    <tr>
-                      <th>Descripción</th><th>Usuario</th><th>Contraseña</th><th>Notas</th><th class="text-right">Acciones</th>
-                    </tr>
-                  </thead>
-                  <tbody id="creds-list-orthanc">
-                    <tr><td colspan="5" class="text-center text-muted">Cargando credenciales...</td></tr>
-                  </tbody>
-                </table>
-              </div>
-            </article>
-
-          </div>
-        </div>
-
-        <!-- ═══════ Tab: Servicio Recetas ═══════ -->
-        <div id="tab-recetas" class="tab-pane hidden hidden-auth">
-          <div class="dashboard-grid">
-            
-            <!-- Card: Control y Estado -->
-            <article class="card">
-              <div class="card-title"><span class="icon">🏷️</span> Servicio Recetas</div>
-              <div class="service-item" style="margin-top: 10px;">
-                <div class="service-info">
-                  <div class="service-icon" style="background:#e8d5b7;">🏷️</div>
-                  <div>
-                    <div class="service-name" style="font-size: 1.1rem;">Recetas App</div>
-                    <div class="service-detail">Gestión y visualización de recetas</div>
-                  </div>
-                </div>
-                <div id="recetas-badge-tab"></div>
-              </div>
-              <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; margin-top: 20px;">
-                <!-- Control Panel -->
-                <div class="card" style="padding: 16px; background: rgba(0,0,0,0.2);">
-                  <h4 style="margin-top:0; font-size: 0.95rem; color: #a0aabf; margin-bottom: 12px;">Control Principal</h4>
-                  <div style="display: flex; flex-wrap: wrap; gap: 8px;">
-                    <button class="btn btn-success" id="btn-recetas-start" onclick="runContainerAction('recetas_app', 'start')">▶ Iniciar</button>
-                    <button class="btn btn-warning" id="btn-recetas-restart" onclick="runContainerAction('recetas_app', 'restart')">🔄 Reiniciar</button>
-                    <button class="btn btn-danger" id="btn-recetas-stop" onclick="runContainerAction('recetas_app', 'stop')">⏹ Detener</button>
-                    <button class="btn btn-secondary" onclick="openLogsModal('recetas_app', 'Recetas')">📋 Logs</button>
-                  </div>
-                </div>
-
-                <!-- Git Panel -->
-                <div class="card" style="padding: 16px; background: rgba(0,0,0,0.2);">
-                  <h4 style="margin-top:0; font-size: 0.95rem; color: #a0aabf; margin-bottom: 12px;">Gestión de Código (Git)</h4>
-                  <div style="display: flex; flex-wrap: wrap; gap: 8px;">
-                    <button class="btn btn-secondary" onclick="gitAction('Recetas', 'pull', this)">⬇️ Descargar Actualizaciones (Pull)</button>
-                    <button class="btn btn-primary" onclick="gitAction('Recetas', 'push', this)">⬆️ Subir Cambios (Push)</button>
-                  </div>
-                </div>
-
-                <!-- Automation Panel -->
-                <div class="card" style="padding: 16px; background: rgba(0,0,0,0.2);">
-                  <h4 style="margin-top:0; font-size: 0.95rem; color: #a0aabf; margin-bottom: 12px;">Automatización</h4>
-                  <div style="display: flex; flex-wrap: wrap; gap: 8px;">
-                    <button class="btn btn-secondary" onclick="openScheduleModal('recetas_app')">⏱️ Programar Horarios</button>
-                  </div>
-                  <div id="inline-schedules-recetas_app" style="margin-top: 12px; font-size: 0.85rem;"></div>
-                </div>
-              </div>
-            </article>
-
-            <!-- Card: Información técnica Docker -->
-            <article class="card" id="inspect-recetas">
-              <div class="card-title"><span class="icon">🐳</span> Detalles de Red y Docker</div>
-              <div class="inspect-container-info">
-                <p class="text-muted" style="text-align:center;padding:20px;">Cargando detalles de Docker...</p>
-              </div>
-            </article>
-
-            <!-- Card: Gestor de Credenciales -->
-            <article class="card">
-              <div class="table-header-tools">
-                <h3>🔑 Credenciales de Acceso</h3>
-                <button class="btn btn-primary btn-sm" onclick="openCredModal('recetas')">+ Nueva Credencial</button>
-              </div>
-              <div class="table-responsive" style="margin-top: 12px;">
-                <table class="table-premium table-compact">
-                  <thead>
-                    <tr>
-                      <th>Descripción</th><th>Usuario</th><th>Contraseña</th><th>Notas</th><th class="text-right">Acciones</th>
-                    </tr>
-                  </thead>
-                  <tbody id="creds-list-recetas">
-                    <tr><td colspan="5" class="text-center text-muted">Cargando credenciales...</td></tr>
-                  </tbody>
-                </table>
-              </div>
-            </article>
-
-          </div>
-        </div>
-
-        <!-- ═══════ Tab: Servicio Electrocardiogramas ═══════ -->
-        <div id="tab-ekg" class="tab-pane hidden hidden-auth">
-          <div class="dashboard-grid">
-            
-            <!-- Card: Control y Estado -->
-            <article class="card">
-              <div class="card-title"><span class="icon">💓</span> Servicio Electrocardiogramas (ECG)</div>
-              <div class="service-item" style="margin-top: 10px;">
-                <div class="service-info">
-                  <div class="service-icon" style="background:#ffdcd1;">💓</div>
-                  <div>
-                    <div class="service-name" style="font-size: 1.1rem;">EKG Manager</div>
-                    <div class="service-detail">Gestión y revisión de Electrocardiogramas</div>
-                  </div>
-                </div>
-                <div id="ekg-badge-tab"></div>
-              </div>
-              <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; margin-top: 20px;">
-                <!-- Control Panel -->
-                <div class="card" style="padding: 16px; background: rgba(0,0,0,0.2);">
-                  <h4 style="margin-top:0; font-size: 0.95rem; color: #a0aabf; margin-bottom: 12px;">Control Principal</h4>
-                  <div style="display: flex; flex-wrap: wrap; gap: 8px;">
-                    <button class="btn btn-success" id="btn-ekg-start" onclick="runContainerAction('ekg_manager', 'start')">▶ Iniciar</button>
-                    <button class="btn btn-warning" id="btn-ekg-restart" onclick="runContainerAction('ekg_manager', 'restart')">🔄 Reiniciar</button>
-                    <button class="btn btn-danger" id="btn-ekg-stop" onclick="runContainerAction('ekg_manager', 'stop')">⏹ Detener</button>
-                    <button class="btn btn-secondary" onclick="openLogsModal('ekg_manager', 'EKG Manager')">📋 Logs</button>
-                  </div>
-                </div>
-
-                <!-- Git Panel -->
-                <div class="card" style="padding: 16px; background: rgba(0,0,0,0.2);">
-                  <h4 style="margin-top:0; font-size: 0.95rem; color: #a0aabf; margin-bottom: 12px;">Gestión de Código (Git)</h4>
-                  <div style="display: flex; flex-wrap: wrap; gap: 8px;">
-                    <button class="btn btn-secondary" onclick="gitAction('ServerElectrocardiogramas', 'pull', this)">⬇️ Descargar Actualizaciones (Pull)</button>
-                    <button class="btn btn-primary" onclick="gitAction('ServerElectrocardiogramas', 'push', this)">⬆️ Subir Cambios (Push)</button>
-                  </div>
-                </div>
-
-                <!-- Automation Panel -->
-                <div class="card" style="padding: 16px; background: rgba(0,0,0,0.2);">
-                  <h4 style="margin-top:0; font-size: 0.95rem; color: #a0aabf; margin-bottom: 12px;">Automatización</h4>
-                  <div style="display: flex; flex-wrap: wrap; gap: 8px;">
-                    <button class="btn btn-secondary" onclick="openScheduleModal('ekg_manager')">⏱️ Programar Horarios</button>
-                  </div>
-                  <div id="inline-schedules-ekg_manager" style="margin-top: 12px; font-size: 0.85rem;"></div>
-                </div>
-              </div>
-            </article>
-
-            <!-- Card: Información técnica Docker -->
-            <article class="card" id="inspect-ekg">
-              <div class="card-title"><span class="icon">🐳</span> Detalles de Red y Docker</div>
-              <div class="inspect-container-info">
-                <p class="text-muted" style="text-align:center;padding:20px;">Cargando detalles de Docker...</p>
-              </div>
-            </article>
-
-            <!-- Card: Gestor de Credenciales -->
-            <article class="card">
-              <div class="table-header-tools">
-                <h3>🔑 Credenciales de Acceso</h3>
-                <button class="btn btn-primary btn-sm" onclick="openCredModal('ekg')">+ Nueva Credencial</button>
-              </div>
-              <div class="table-responsive" style="margin-top: 12px;">
-                <table class="table-premium table-compact">
-                  <thead>
-                    <tr>
-                      <th>Descripción</th><th>Usuario</th><th>Contraseña</th><th>Notas</th><th class="text-right">Acciones</th>
-                    </tr>
-                  </thead>
-                  <tbody id="creds-list-ekg">
-                    <tr><td colspan="5" class="text-center text-muted">Cargando credenciales...</td></tr>
-                  </tbody>
-                </table>
-              </div>
-            </article>
-
-          </div>
-        </div>
-
-        <!-- ═══════ Tab: Servicio VideoTotem ═══════ -->
-        <div id="tab-videototem" class="tab-pane hidden hidden-auth">
-          <div class="dashboard-grid">
-            
-            <!-- Card: Control y Estado del Stack -->
-            <article class="card">
-              <div class="card-title"><span class="icon">📺</span> Servicio VideoTotem</div>
-              <div class="service-item" style="margin-top: 10px;">
-                <div class="service-info">
-                  <div class="service-icon videototem">📺</div>
-                  <div>
-                    <div class="service-name" style="font-size: 1.1rem;">VideoTotem Stack</div>
-                    <div class="service-detail" id="videototem-detail-tab">Carrusel de reproducción multimedia (Docker Compose)</div>
-                  </div>
-                </div>
-                <div id="videototem-badge-tab"></div>
-              </div>
-              <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; margin-top: 20px;">
-                <!-- Control Panel -->
-                <div class="card" style="padding: 16px; background: rgba(0,0,0,0.2);">
-                  <h4 style="margin-top:0; font-size: 0.95rem; color: #a0aabf; margin-bottom: 12px;">Control Principal</h4>
-                  <div style="display: flex; flex-wrap: wrap; gap: 8px;">
-                    <button class="btn btn-success" id="btn-videototem-start" onclick="handleServiceActionDirect('videototem', 'start')">▶ Iniciar Todo</button>
-                    <button class="btn btn-warning" id="btn-videototem-restart" onclick="handleServiceActionDirect('videototem', 'restart')">🔄 Reiniciar Todo</button>
-                    <button class="btn btn-danger" id="btn-videototem-stop" onclick="handleServiceActionDirect('videototem', 'stop')">⏹ Detener Todo</button>
-                  </div>
-                </div>
-
-                <!-- Git Panel -->
-                <div class="card" style="padding: 16px; background: rgba(0,0,0,0.2);">
-                  <h4 style="margin-top:0; font-size: 0.95rem; color: #a0aabf; margin-bottom: 12px;">Gestión de Código (Git)</h4>
-                  <div style="display: flex; flex-wrap: wrap; gap: 8px;">
-                    <button class="btn btn-secondary" onclick="gitAction('MultiTotemVideo', 'pull', this)">⬇️ Descargar Actualizaciones (Pull)</button>
-                    <button class="btn btn-primary" onclick="gitAction('MultiTotemVideo', 'push', this)">⬆️ Subir Cambios (Push)</button>
-                  </div>
-                </div>
-
-                <!-- Automation Panel -->
-                <div class="card" style="padding: 16px; background: rgba(0,0,0,0.2);">
-                  <h4 style="margin-top:0; font-size: 0.95rem; color: #a0aabf; margin-bottom: 12px;">Automatización</h4>
-                  <div style="display: flex; flex-wrap: wrap; gap: 8px;">
-                    <button class="btn btn-secondary" onclick="openScheduleModal('videototem')">⏱️ Programar Horarios</button>
-                  </div>
-                  <div id="inline-schedules-videototem" style="margin-top: 12px; font-size: 0.85rem;"></div>
-                </div>
-              </div>
-            </article>
-
-            <!-- Card: Contenedores del Stack Compose -->
-            <article class="card">
-              <div class="card-title"><span class="icon">🐳</span> Estado del Stack (Contenedores)</div>
-              <div class="table-responsive" style="margin-top: 10px;">
-                <table class="table-premium table-compact">
-                  <thead><tr><th>Contenedor / Servicio</th><th>Estado de Docker</th><th>Acciones</th></tr></thead>
-                  <tbody id="videototem-compose-containers">
-                    <tr><td colspan="3" class="text-center text-muted">Cargando contenedores...</td></tr>
-                  </tbody>
-                </table>
-              </div>
-            </article>
-
-            <!-- Card: Información general y accesos -->
-            <article class="card" id="inspect-videototem">
-              <div class="card-title"><span class="icon">🌐</span> Mapeos de Puertos y Almacenamiento</div>
-              <div class="inspect-container-info">
-                <table class="health-table" style="font-size:0.82rem;">
-                  <tr><td>Puerto Frontend Web (Nginx)</td><td><strong>7070 (Host)</strong> ➜ 80 (Contenedor)</td><td><a href="#" data-service-port="7070" target="_blank" rel="noopener noreferrer" style="color:var(--accent);">Abrir ➜</a></td></tr>
-                  <tr><td>Puerto API Supabase (Kong)</td><td><strong>8000 (Host)</strong> ➜ 8000 (Contenedor)</td><td><a href="#" data-service-port="8000" target="_blank" rel="noopener noreferrer" style="color:var(--accent);">Abrir ➜</a></td></tr>
-                  <tr><td>Puerto Studio Panel (Dashboard)</td><td><strong>3001 (Host)</strong> ➜ 3000 (Contenedor)</td><td><a href="#" data-service-port="3001" target="_blank" rel="noopener noreferrer" style="color:var(--accent);">Abrir ➜</a></td></tr>
-                  <tr><td>Puerto PostgreSQL DB</td><td><strong>5432 (Host)</strong> ➜ 5432 (Contenedor)</td><td></td></tr>
-                  <tr><td>Volumen Base de Datos (db_data)</td><td>Almacenamiento persistente PostgreSQL</td><td></td></tr>
-                  <tr><td>Volumen de Videos (storage_data)</td><td>Almacenamiento local para Supabase Storage</td><td></td></tr>
-                  <tr><td>Ruta del stack (docker compose)</td><td class="mono" data-config="videototem-path">—</td><td></td></tr>
-                </table>
-              </div>
-            </article>
-
-            <!-- Card: Gestor de Credenciales -->
-            <article class="card">
-              <div class="table-header-tools">
-                <h3>🔑 Credenciales y Tokens Internos</h3>
-                <button class="btn btn-primary btn-sm" onclick="openCredModal('videototem')">+ Nueva Credencial</button>
-              </div>
-              <div class="table-responsive" style="margin-top: 12px;">
-                <table class="table-premium table-compact">
-                  <thead>
-                    <tr>
-                      <th>Descripción</th><th>Usuario</th><th>Contraseña</th><th>Notas</th><th class="text-right">Acciones</th>
-                    </tr>
-                  </thead>
-                  <tbody id="creds-list-videototem">
-                    <tr><td colspan="5" class="text-center text-muted">Cargando credenciales...</td></tr>
-                  </tbody>
-                </table>
-              </div>
-            </article>
-
-          </div>
-        </div>
+        <!-- ═══════ Service tabs (rendered by js/services.js from the services file) ═══════ -->
+        <div id="service-tabs" class="hidden-auth"></div>
 
         <!-- ═══════ Tab: Gestión de Usuarios del Panel ═══════ -->
         <div id="tab-usuarios" class="tab-pane hidden hidden-auth">
@@ -594,12 +252,12 @@
             </div>
           </div>
 
-          <!-- Card: Usuarios de Aplicaciones (Recetas y ECG) -->
-          <div class="card" style="margin-top:20px;">
+          <!-- Card: users of managed apps (services with `user_db`) -->
+          <div class="card hidden" id="service-users-card" style="margin-top:20px;">
             <div class="table-header-tools">
               <div>
-                <h3>👥 Usuarios de Aplicaciones (Recetas y ECG)</h3>
-                <p class="note">Administra las cuentas de usuario locales de los sistemas Recetas y Electrocardiograma.</p>
+                <h3>👥 Usuarios de Aplicaciones</h3>
+                <p class="note">Cuentas locales de las aplicaciones que declaran <code>user_db</code> en el archivo de servicios.</p>
               </div>
               <button class="btn btn-primary btn-sm" id="btn-new-service-user">+ Nuevo Usuario de Servicio</button>
             </div>
@@ -842,14 +500,12 @@
       <div class="field" style="margin-top:16px;" id="su-service-field">
         <label for="su-service">Servicio</label>
         <select id="su-service" class="table-search" style="width:100%; padding:8px 12px; background:var(--bg-card); color:var(--text-main); border:1px solid var(--border); border-radius:4px; height:36px; cursor:pointer;">
-          <option value="recetas">💊 Recetas</option>
-          <option value="ekg">💓 Electrocardiograma</option>
         </select>
       </div>
 
       <div class="field" style="margin-top:12px;">
         <label for="su-username">Nombre de usuario</label>
-        <input type="text" id="su-username" class="table-search" placeholder="Ej. medico1, enfermera" style="width:100%; padding:8px 12px; background:var(--bg-card); color:var(--text-main); border:1px solid var(--border); border-radius:4px;" />
+        <input type="text" id="su-username" class="table-search" placeholder="Ej. jdoe" style="width:100%; padding:8px 12px; background:var(--bg-card); color:var(--text-main); border:1px solid var(--border); border-radius:4px;" />
       </div>
 
       <div class="field" style="margin-top:12px;">
@@ -869,7 +525,7 @@
   <div class="modal-overlay hidden" id="schedule-modal">
     <div class="modal-box" style="max-width:550px;">
       <h3>⏱️ Programar Horario Automático</h3>
-      <p class="note">Configura cuándo encender o apagar este contenedor automáticamente.</p>
+      <p class="note">Configura cuándo encender o apagar este servicio automáticamente.</p>
       
       <input type="hidden" id="sched-container" />
 
@@ -921,6 +577,6 @@
   <!-- Toast container -->
   <div class="toast-container" id="toast-container"></div>
 
-  <script src="static/app.js"></script>
+  <script type="module" src="static/js/main.js"></script>
 </body>
 </html>
